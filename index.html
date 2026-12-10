@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#00A68C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PETRONAS SHOP HERRY">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
 :root{--b:#00A68C;--b6:#008A74;--b50:#E6F7F4;--ink:#0B1F1A;--ink7:#1F3A33;--bg:#F4F7F6;--card:#fff;--tx:#0B1F1A;--mut:#5B6F69;--bd:#DCE5E2;--red:#DC2626;--amb:#F59E0B;--grn:#16A34A}
 @media(prefers-color-scheme:dark){:root{--bg:#0B1F1A;--card:#142B25;--tx:#EAF4F1;--mut:#9BB3AC;--bd:#24433B;--b50:#17382F}}
@@ -27,7 +28,7 @@ nav a{flex:1;text-align:center;color:#9BB3AC;padding:12px 4px;font-size:12px}nav
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}.sku{font-family:ui-monospace,monospace;font-size:12px;color:var(--mut)}
 .badge{padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700;color:#fff}.ok{background:var(--grn)}.low{background:var(--amb)}.out{background:var(--red)}
 .err{color:var(--red);font-size:14px;margin:8px 0}.vr{border:1px dashed var(--bd);border-radius:10px;padding:10px;margin-bottom:10px}
-h2{margin:6px 0 12px;font-size:18px}nav a{text-decoration:none;font-size:11px}.badge.sh{background:var(--red)}.badge.ex{background:var(--amb)}.badge.mt{background:var(--grn)}header .sec{background:#1F3A33;color:#fff}.seg{display:flex;gap:8px;margin-bottom:10px}.seg button{flex:1;background:var(--b50);color:var(--b6);padding:10px 6px}.seg button.on{background:var(--b);color:#fff}.seg button.on.o{background:var(--red)}.okmsg{color:var(--grn);font-size:14px;margin:8px 0}.in{color:var(--grn)}.ou{color:var(--red)}.c{text-align:center}
+h2{margin:6px 0 12px;font-size:18px}nav a{text-decoration:none;font-size:11px}.badge.sh{background:var(--red)}.badge.ex{background:var(--amb)}.badge.mt{background:var(--grn)}header .sec{background:#1F3A33;color:#fff}.seg{display:flex;gap:8px;margin-bottom:10px}.seg button{flex:1;background:var(--b50);color:var(--b6);padding:10px 6px}.seg button.on{background:var(--b);color:#fff}.seg button.on.o{background:var(--red)}.okmsg{color:var(--grn);font-size:14px;margin:8px 0}.in{color:var(--grn)}.ou{color:var(--red)}.c{text-align:center}#net-status{font-size:10px;color:#9BB3AC;margin-top:3px}
 </style>
 </head>
 <body>
@@ -66,7 +67,7 @@ async function refs(){
   S.cats=c.data||[];S.brands=b.data||[];
 }
 function shell(){
-  app.innerHTML=`<header><div><b>${NAME}</b><small>HERRY Inventory Management</small></div><button class="sec" id="lo">Log out</button></header><main id="v"></main>
+  app.innerHTML=`<header><div><b>${NAME}</b><small>HERRY Inventory Management</small><small id="net-status" aria-live="polite">Checking connection…</small></div><button class="sec" id="lo">Log out</button></header><main id="v"></main>
   <nav>${[['dash','Dashboard'],['inv','Inventory'],['stk','Stock'],['his','History'],['stc','Stock take'],['set','Setup']].map(([k,l])=>`<a href="#" data-t="${k}" class="${S.tab===k?'on':''}">${l}</a>`).join('')}</nav>`;
   $('#lo').onclick=async()=>{await sb.auth.signOut();login()};
   document.querySelectorAll('nav a').forEach(a=>a.onclick=e=>{e.preventDefault();S.tab=a.dataset.t;shell()});
@@ -274,6 +275,26 @@ async function stcOpen(id){
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=`stocktake-${ses.period_year}-${ses.period_month}.csv`;a.click();};
 }
 boot();
+</script>
+<script>
+(function () {
+  function updateNetworkStatus() {
+    const el = document.getElementById('net-status');
+    if (!el) return;
+    el.textContent = navigator.onLine ? '● Online · live database' : '● Offline · database unavailable';
+    el.style.color = navigator.onLine ? '#7FE5D4' : '#FBBF24';
+  }
+  window.addEventListener('online', updateNetworkStatus);
+  window.addEventListener('offline', updateNetworkStatus);
+  updateNetworkStatus();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./service-worker.js')
+        .then(function (registration) { registration.update().catch(function () {}); })
+        .catch(function (error) { console.error('PWA service worker registration failed:', error); });
+    });
+  }
+})();
 </script>
 </body>
 </html>
