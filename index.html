@@ -174,8 +174,13 @@ async function stk(){
 }
 async function his(){
   S.f=S.f||'ALL';
-  $('#v').innerHTML=`<h2>Transaction history</h2><div class="seg" id="sg">${['ALL','IN','OUT','ADJUSTMENT'].map(k=>`<button data-f="${k}" class="${S.f===k?'on':''}">${k==='ADJUSTMENT'?'ADJ':k}</button>`).join('')}</div><input id="hq" placeholder="Search SKU or product" style="margin-top:0"><div id="hl"><div class="card">Loading…</div></div>`;
+  $('#v').innerHTML=`<h2>Transaction history</h2><div class="seg" id="sg">${['ALL','IN','OUT','ADJUSTMENT'].map(k=>`<button data-f="${k}" class="${S.f===k?'on':''}">${k==='ADJUSTMENT'?'ADJ':k}</button>`).join('')}</div><input id="hq" placeholder="Search SKU or product" style="margin-top:0"><div id="hl"><div class="card">Loading…</div></div>${S.admin?'<button class="sec full" id="ch" style="margin-top:14px;color:var(--red)">Clear all transaction history</button>':''}`;
   document.querySelectorAll('#sg button').forEach(b=>b.onclick=()=>{S.f=b.dataset.f;his()});
+  if(S.admin)$('#ch').onclick=async()=>{
+    const t=prompt('This erases ALL stock IN/OUT/adjustment records. Current balances are kept. Type CLEAR to continue.');
+    if(t!=='CLEAR')return;
+    const {error}=await sb.rpc('clear_transaction_history',{p_confirm:'CLEAR'});
+    if(error)return alert(error.message);his();};
   const {data,error}=await sb.from('stock_transactions').select('id,txn_no,txn_type,qty_change,previous_balance,new_balance,txn_date,reason,reference_no,remarks,created_at,reverses_txn_id,profiles(full_name),product_variants(sku,colour,size,products(name))').order('created_at',{ascending:false}).limit(300);
   if(error)return $('#hl').innerHTML=`<div class="err">${esc(error.message)}</div>`;
   const draw=()=>{const q=$('#hq').value.toLowerCase();
@@ -183,7 +188,11 @@ async function his(){
     $('#hl').innerHTML=rows.length?rows.map(t=>{const v=t.product_variants,c=t.qty_change>0?'in':'ou';
       return `<div class="card"><div class="row"><div><b>${esc(v.products.name)}</b><div class="sku">${esc(v.sku)} · ${esc([v.colour,v.size].filter(Boolean).join('/'))}</div></div><div class="c"><b class="${c}" style="font-size:20px">${t.qty_change>0?'+':''}${t.qty_change}</b><br><span class="sku">${t.previous_balance} → ${t.new_balance}</span></div></div>
       <div style="font-size:13px;color:var(--mut);margin-top:8px">#${t.txn_no} · ${t.txn_date} · ${t.txn_type} · ${esc(t.reason)}${t.reference_no?' · Ref '+esc(t.reference_no):''}${t.remarks?' · '+esc(t.remarks):''}${t.profiles?' · '+esc(t.profiles.full_name):''}</div>
-      ${S.admin&&!t.reverses_txn_id&&t.txn_type!=='OPENING'?`<button class="sec" style="margin-top:8px;padding:8px 12px" data-r="${t.id}">Reverse</button>`:''}</div>`}).join(''):'<div class="card c">No transactions.</div>';
+      ${S.admin?`<div style="margin-top:8px;display:flex;gap:8px">${!t.reverses_txn_id&&t.txn_type!=='OPENING'?`<button class="sec" style="padding:8px 12px" data-r="${t.id}">Reverse</button>`:''}<button class="sec" style="padding:8px 12px;color:var(--red)" data-d="${t.id}">Delete</button></div>`:''}</div>`}).join(''):'<div class="card c">No transactions.</div>';
+    document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{
+      if(!confirm('Delete this record? The stock balance is recalculated as if it never happened.'))return;
+      const {error}=await sb.rpc('delete_stock_transaction',{p_txn_id:b.dataset.d});
+      if(error)return alert(error.message);his();});
     document.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{
       if(!confirm('Reverse this transaction? A corrective entry will be posted.'))return;
       const {error}=await sb.rpc('reverse_stock_transaction',{p_txn_id:b.dataset.r,p_reason:'Correction'});
@@ -197,8 +206,13 @@ async function stc(){
   if(error)return $('#v').innerHTML=`<div class="err">${esc(error.message)}</div>`;
   const now=new Date();
   $('#v').innerHTML=`<h2>Stock take</h2>${S.admin?`<div class="card"><label>Month</label><select id="sm">${MN.map((m,i)=>`<option value="${i+1}" ${i===now.getMonth()?'selected':''}>${m}</option>`).join('')}</select><label>Year</label><input id="sy" type="number" value="${now.getFullYear()}"><label>Scope</label><select id="sc"><option value="">All inventory</option>${S.cats.map(c=>`<option value="c:${c.id}">Category: ${esc(c.name)}</option>`).join('')}${S.brands.map(b=>`<option value="b:${b.id}">Brand: ${esc(b.name)}</option>`).join('')}</select><div class="err" id="er"></div><button class="full" id="ns">Start new stock take</button></div>`:''}
-  ${(data||[]).map(x=>`<div class="card row" data-s="${x.id}" style="cursor:pointer"><div><b>${MN[x.period_month-1]} ${x.period_year}</b><div class="sku">${x.scope_key==='ALL'?'All inventory':'Partial scope'}</div></div><span class="badge ${x.status==='in_progress'||x.status==='review'?'low':'ok'}">${x.status.replace('_',' ').toUpperCase()}</span></div>`).join('')||'<div class="card c">No stock takes yet.</div>'}`;
+  ${(data||[]).map(x=>`<div class="card row" data-s="${x.id}" style="cursor:pointer"><div><b>${MN[x.period_month-1]} ${x.period_year}</b><div class="sku">${x.scope_key==='ALL'?'All inventory':'Partial scope'}</div></div><span class="badge ${x.status==='in_progress'||x.status==='review'?'low':'ok'}">${x.status.replace('_',' ').toUpperCase()}</span></div>`).join('')||'<div class="card c">No stock takes yet.</div>'}${S.admin&&(data||[]).length?'<button class="sec full" id="cs" style="color:var(--red)">Clear all stock take history</button>':''}`;
   document.querySelectorAll('[data-s]').forEach(e=>e.onclick=()=>stcOpen(e.dataset.s));
+  if($('#cs'))$('#cs').onclick=async()=>{
+    const t=prompt('This erases ALL stock take sessions and counts. Type CLEAR to continue.');
+    if(t!=='CLEAR')return;
+    const {error}=await sb.rpc('clear_stock_take_history',{p_confirm:'CLEAR'});
+    if(error)return alert(error.message);stc();};
   if(S.admin)$('#ns').onclick=async()=>{
     const sc=$('#sc').value,er=$('#er');er.textContent='';$('#ns').disabled=true;
     const {data:id,error}=await sb.rpc('start_stock_take',{p_year:+$('#sy').value,p_month:+$('#sm').value,p_category:sc.startsWith('c:')?sc.slice(2):null,p_brand:sc.startsWith('b:')?sc.slice(2):null});
@@ -239,7 +253,7 @@ async function stcOpen(id){
   if(open){$('#sq').oninput=e=>{q=e.target.value;draw()};$('#su').onchange=e=>{onlyU=e.target.checked;draw()};}
   $('#bk').onclick=stc;sum();draw();
   const er=$('#er'),act=$('#act');
-  act.innerHTML=`${open&&S.admin?'<button class="full" id="ap" style="margin-bottom:10px">Finish: apply adjustments</button>':''}${ses.status==='confirmed'&&S.admin?'<button class="full" id="cl" style="margin-bottom:10px">Close &amp; archive</button>':''}<button class="sec full" id="ex">Export CSV</button>`;
+  act.innerHTML=`${open&&S.admin?'<button class="full" id="ap" style="margin-bottom:10px">Finish: apply adjustments</button>':''}${ses.status==='confirmed'&&S.admin?'<button class="full" id="cl" style="margin-bottom:10px">Close &amp; archive</button>':''}<button class="sec full" id="ex">Export CSV</button>${S.admin?'<button class="sec full" id="dl" style="margin-top:10px;color:var(--red)">Delete this stock take</button>':''}`;
   if($('#ap'))$('#ap').onclick=async()=>{
     const unc=items.filter(i=>i.physical_qty===null).length,diff=items.filter(i=>i.physical_qty!==null&&i.variance!==0).length;
     if(unc)return er.textContent=`${unc} item(s) are not counted yet.`;
@@ -250,6 +264,10 @@ async function stcOpen(id){
     if(!confirm('Close and archive this stock take?'))return;
     const {error}=await sb.from('stock_take_sessions').update({status:'closed',closed_at:new Date().toISOString()}).eq('id',id);
     if(error)return er.textContent=error.message;stcOpen(id);};
+  if($('#dl'))$('#dl').onclick=async()=>{
+    if(!confirm('Delete this stock take and its counts? Adjustments already posted stay in History.'))return;
+    const {error}=await sb.rpc('delete_stock_take',{p_session_id:id});
+    if(error)return er.textContent=error.message;stc();};
   $('#ex').onclick=()=>{
     const rows=[['PETRONAS SHOP HERRY'],['Stock take',MN[ses.period_month-1]+' '+ses.period_year,'Status',ses.status],[],['SKU','Product','Colour','Size','System','Physical','Variance','Remarks']].concat(items.map(i=>{const v=i.product_variants;return[v.sku,v.products.name,v.colour||'',v.size||'',i.system_qty,i.physical_qty??'',i.variance??'',i.remarks||'']}));
     const t=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
