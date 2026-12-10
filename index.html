@@ -27,7 +27,7 @@ nav a{flex:1;text-align:center;color:#9BB3AC;padding:12px 4px;font-size:12px}nav
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}.sku{font-family:ui-monospace,monospace;font-size:12px;color:var(--mut)}
 .badge{padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700;color:#fff}.ok{background:var(--grn)}.low{background:var(--amb)}.out{background:var(--red)}
 .err{color:var(--red);font-size:14px;margin:8px 0}.vr{border:1px dashed var(--bd);border-radius:10px;padding:10px;margin-bottom:10px}
-h2{margin:6px 0 12px;font-size:18px}.c{text-align:center}
+h2{margin:6px 0 12px;font-size:18px}nav a{text-decoration:none}header .sec{background:#1F3A33;color:#fff}.seg{display:flex;gap:8px;margin-bottom:10px}.seg button{flex:1;background:var(--b50);color:var(--b6);padding:10px 6px}.seg button.on{background:var(--b);color:#fff}.seg button.on.o{background:var(--red)}.okmsg{color:var(--grn);font-size:14px;margin:8px 0}.in{color:var(--grn)}.ou{color:var(--red)}.c{text-align:center}
 </style>
 </head>
 <body>
@@ -67,18 +67,18 @@ async function refs(){
 }
 function shell(){
   app.innerHTML=`<header><div><b>${NAME}</b><small>HERRY Inventory Management</small></div><button class="sec" id="lo">Log out</button></header><main id="v"></main>
-  <nav>${[['dash','Dashboard'],['inv','Inventory'],['set','Setup']].map(([k,l])=>`<a href="#" data-t="${k}" class="${S.tab===k?'on':''}">${l}</a>`).join('')}</nav>`;
+  <nav>${[['dash','Dashboard'],['inv','Inventory'],['stk','Stock'],['his','History'],['set','Setup']].map(([k,l])=>`<a href="#" data-t="${k}" class="${S.tab===k?'on':''}">${l}</a>`).join('')}</nav>`;
   $('#lo').onclick=async()=>{await sb.auth.signOut();login()};
   document.querySelectorAll('nav a').forEach(a=>a.onclick=e=>{e.preventDefault();S.tab=a.dataset.t;shell()});
-  ({dash,inv,set}[S.tab])();
+  ({dash,inv,stk,his,set}[S.tab])();
 }
 async function dash(){
   $('#v').innerHTML='<div class="card">Loading…</div>';
   const cnt=t=>sb.from(t).select('id',{count:'exact',head:true});
-  const [lv,p,c,b]=await Promise.all([sb.from('v_stock_levels').select('quantity,stock_status').limit(10000),cnt('products'),cnt('categories'),cnt('brands')]);
-  const L=lv.data||[],units=L.reduce((a,x)=>a+x.quantity,0);
+  const [lv,p,c,b,tx]=await Promise.all([sb.from('v_stock_levels').select('quantity,stock_status').limit(10000),cnt('products'),cnt('categories'),cnt('brands'),sb.from('stock_transactions').select('txn_type,qty_change').eq('txn_date',today()).in('txn_type',['IN','OUT'])]);
+  const T=tx.data||[],tIn=T.filter(x=>x.txn_type==='IN').reduce((a,x)=>a+x.qty_change,0),tOut=-T.filter(x=>x.txn_type==='OUT').reduce((a,x)=>a+x.qty_change,0);const L=lv.data||[],units=L.reduce((a,x)=>a+x.quantity,0);
   const st=(n,l)=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`;
-  $('#v').innerHTML=`<h2>Overview</h2><div class="grid">${st(p.count||0,'Products')}${st(L.length,'Unique SKUs')}${st(units,'Total units')}${st(c.count||0,'Categories')}${st(b.count||0,'Brands')}${st(L.filter(x=>x.stock_status==='low').length,'Low stock')}${st(L.filter(x=>x.stock_status==='out').length,'Out of stock')}</div>`;
+  $('#v').innerHTML=`<h2>Today</h2><div class="grid">${st('+'+tIn,'Stock IN today')}${st('-'+tOut,'Stock OUT today')}${st(tIn-tOut,'Net movement')}</div><h2 style="margin-top:18px">Overview</h2><div class="grid">${st(p.count||0,'Products')}${st(L.length,'Unique SKUs')}${st(units,'Total units')}${st(c.count||0,'Categories')}${st(b.count||0,'Brands')}${st(L.filter(x=>x.stock_status==='low').length,'Low stock')}${st(L.filter(x=>x.stock_status==='out').length,'Out of stock')}</div>`;
 }
 async function inv(){
   $('#v').innerHTML=`<div class="row"><h2 style="margin:0">Inventory</h2>${S.admin?'<button id="ad">+ Add product</button>':''}</div>
@@ -89,7 +89,7 @@ async function inv(){
   const draw=()=>{
     const q=S.q.toLowerCase();
     const rows=data.filter(x=>!q||[x.product_name,x.sku,x.brand,x.category,x.colour,x.size].join(' ').toLowerCase().includes(q));
-    $('#ls').innerHTML=rows.length?rows.map(x=>`<div class="card row"><div><b>${esc(x.product_name)}</b><div class="sku">${esc(x.sku)}</div><div style="font-size:13px;color:var(--mut)">${esc([x.brand,x.colour,x.size].filter(Boolean).join(' · '))}</div></div><div class="c"><b style="font-size:20px">${x.quantity}</b><br><span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span></div></div>`).join(''):'<div class="card c">No products yet.</div>';
+    $('#ls').innerHTML=rows.length?rows.map(x=>`<div class="card row" data-v="${x.variant_id}" style="cursor:pointer"><div><b>${esc(x.product_name)}</b><div class="sku">${esc(x.sku)}</div><div style="font-size:13px;color:var(--mut)">${esc([x.brand,x.colour,x.size].filter(Boolean).join(' · '))}</div></div><div class="c"><b style="font-size:20px">${x.quantity}</b><br><span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span></div></div>`).join(''):'<div class="card c">No products yet.</div>';document.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{S.pre=e.dataset.v;S.tab='stk';shell()});
   };
   $('#q').oninput=e=>{S.q=e.target.value;draw()};draw();
 }
@@ -133,6 +133,62 @@ function set(){
     if(error)return $('#e-'+k).textContent=error.message.includes('key')?'That name already exists.':error.message;
     await refs();set();
   });
+}
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const REASONS={IN:['New delivery','Customer return','Transfer in','Other'],OUT:['Sale','Damaged','Missing','Transfer out','Other']};
+async function stk(){
+  $('#v').innerHTML='<div class="card">Loading…</div>';
+  const {data,error}=await sb.from('v_stock_levels').select('variant_id,sku,product_name,colour,size,quantity').order('product_name').limit(5000);
+  if(error)return $('#v').innerHTML=`<div class="err">${esc(error.message)}</div>`;
+  const items=data||[];let type='IN',cid=crypto.randomUUID();
+  $('#v').innerHTML=`<h2>Stock movement</h2><div class="card"><div class="seg"><button id="ti" class="on">Stock IN +</button><button id="to" class="o">Stock OUT −</button></div>
+  <label>Find item (SKU or name)</label><input id="fs" placeholder="Type to filter" autocomplete="off"><select id="fv" size="5" style="padding:6px"></select>
+  <div id="bal" style="font-size:14px;color:var(--mut);margin-bottom:10px"></div>
+  <label>Quantity</label><input id="fq" type="number" min="1" inputmode="numeric"><label>Date</label><input id="fd" type="date" value="${today()}"><label>Reason</label><select id="fr"></select><label>Reference no. (optional)</label><input id="ff"><label>Remarks (optional)</label><input id="fm">
+  <div class="err" id="er"></div><div class="okmsg" id="ok"></div><button class="full" id="sv">Confirm Stock IN</button></div>`;
+  const fv=$('#fv');
+  const bal=()=>{const x=items.find(i=>i.variant_id===fv.value);$('#bal').textContent=x?`Current balance: ${x.quantity}`:'Select an item';};
+  const fill=()=>{const q=$('#fs').value.toLowerCase(),keep=fv.value;
+    const rows=items.filter(x=>!q||[x.sku,x.product_name,x.colour,x.size].join(' ').toLowerCase().includes(q)).slice(0,100);
+    fv.innerHTML=rows.map(x=>`<option value="${x.variant_id}">${esc(x.sku)} · ${esc(x.product_name)} ${esc([x.colour,x.size].filter(Boolean).join('/'))}</option>`).join('');
+    if(S.pre&&rows.some(x=>x.variant_id===S.pre))fv.value=S.pre;else if(rows.some(x=>x.variant_id===keep))fv.value=keep;
+    S.pre=null;bal();};
+  const setType=t=>{type=t;$('#ti').className=t==='IN'?'on':'';$('#to').className=t==='OUT'?'on o':'o';
+    $('#fr').innerHTML=REASONS[t].map(r=>`<option>${r}</option>`).join('');$('#sv').textContent='Confirm Stock '+t;};
+  $('#ti').onclick=()=>setType('IN');$('#to').onclick=()=>setType('OUT');
+  $('#fs').oninput=fill;fv.onchange=bal;setType('IN');fill();
+  $('#sv').onclick=async()=>{
+    const er=$('#er'),ok=$('#ok');er.textContent='';ok.textContent='';
+    const vid=fv.value,qty=parseInt($('#fq').value,10),x=items.find(i=>i.variant_id===vid);
+    if(!x)return er.textContent='Select an item.';
+    if(!qty||qty<1)return er.textContent='Enter a quantity of 1 or more.';
+    if(!confirm(`Stock ${type} ${qty} × ${x.sku}?`))return;
+    $('#sv').disabled=true;
+    const {data:r,error}=await sb.rpc('post_stock_transaction',{p_variant_id:vid,p_type:type,p_qty:qty,p_reason:$('#fr').value,p_txn_date:$('#fd').value||today(),p_reference:$('#ff').value||null,p_remarks:$('#fm').value||null,p_client_txn_id:cid});
+    $('#sv').disabled=false;
+    if(error)return er.textContent=error.message;
+    x.quantity=r.new_balance;cid=crypto.randomUUID();
+    ok.textContent=`Saved #${r.txn_no}: ${x.sku} balance is now ${r.new_balance}.`;
+    $('#fq').value='';bal();
+  };
+}
+async function his(){
+  S.f=S.f||'ALL';
+  $('#v').innerHTML=`<h2>Transaction history</h2><div class="seg" id="sg">${['ALL','IN','OUT','ADJUSTMENT'].map(k=>`<button data-f="${k}" class="${S.f===k?'on':''}">${k==='ADJUSTMENT'?'ADJ':k}</button>`).join('')}</div><input id="hq" placeholder="Search SKU or product" style="margin-top:0"><div id="hl"><div class="card">Loading…</div></div>`;
+  document.querySelectorAll('#sg button').forEach(b=>b.onclick=()=>{S.f=b.dataset.f;his()});
+  const {data,error}=await sb.from('stock_transactions').select('id,txn_no,txn_type,qty_change,previous_balance,new_balance,txn_date,reason,reference_no,remarks,created_at,reverses_txn_id,profiles(full_name),product_variants(sku,colour,size,products(name))').order('created_at',{ascending:false}).limit(300);
+  if(error)return $('#hl').innerHTML=`<div class="err">${esc(error.message)}</div>`;
+  const draw=()=>{const q=$('#hq').value.toLowerCase();
+    const rows=data.filter(t=>(S.f==='ALL'||t.txn_type===S.f)&&(!q||(t.product_variants.sku+' '+t.product_variants.products.name).toLowerCase().includes(q)));
+    $('#hl').innerHTML=rows.length?rows.map(t=>{const v=t.product_variants,c=t.qty_change>0?'in':'ou';
+      return `<div class="card"><div class="row"><div><b>${esc(v.products.name)}</b><div class="sku">${esc(v.sku)} · ${esc([v.colour,v.size].filter(Boolean).join('/'))}</div></div><div class="c"><b class="${c}" style="font-size:20px">${t.qty_change>0?'+':''}${t.qty_change}</b><br><span class="sku">${t.previous_balance} → ${t.new_balance}</span></div></div>
+      <div style="font-size:13px;color:var(--mut);margin-top:8px">#${t.txn_no} · ${t.txn_date} · ${t.txn_type} · ${esc(t.reason)}${t.reference_no?' · Ref '+esc(t.reference_no):''}${t.remarks?' · '+esc(t.remarks):''}${t.profiles?' · '+esc(t.profiles.full_name):''}</div>
+      ${S.admin&&!t.reverses_txn_id&&t.txn_type!=='OPENING'?`<button class="sec" style="margin-top:8px;padding:8px 12px" data-r="${t.id}">Reverse</button>`:''}</div>`}).join(''):'<div class="card c">No transactions.</div>';
+    document.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{
+      if(!confirm('Reverse this transaction? A corrective entry will be posted.'))return;
+      const {error}=await sb.rpc('reverse_stock_transaction',{p_txn_id:b.dataset.r,p_reason:'Correction'});
+      if(error)return alert(error.message);his();});};
+  $('#hq').oninput=draw;draw();
 }
 boot();
 </script>
