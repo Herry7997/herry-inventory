@@ -27,7 +27,7 @@ nav a{flex:1;text-align:center;color:#9BB3AC;padding:12px 4px;font-size:12px}nav
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}.sku{font-family:ui-monospace,monospace;font-size:12px;color:var(--mut)}
 .badge{padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700;color:#fff}.ok{background:var(--grn)}.low{background:var(--amb)}.out{background:var(--red)}
 .err{color:var(--red);font-size:14px;margin:8px 0}.vr{border:1px dashed var(--bd);border-radius:10px;padding:10px;margin-bottom:10px}
-h2{margin:6px 0 12px;font-size:18px}nav a{text-decoration:none}header .sec{background:#1F3A33;color:#fff}.seg{display:flex;gap:8px;margin-bottom:10px}.seg button{flex:1;background:var(--b50);color:var(--b6);padding:10px 6px}.seg button.on{background:var(--b);color:#fff}.seg button.on.o{background:var(--red)}.okmsg{color:var(--grn);font-size:14px;margin:8px 0}.in{color:var(--grn)}.ou{color:var(--red)}.c{text-align:center}
+h2{margin:6px 0 12px;font-size:18px}nav a{text-decoration:none;font-size:11px}.badge.sh{background:var(--red)}.badge.ex{background:var(--amb)}.badge.mt{background:var(--grn)}header .sec{background:#1F3A33;color:#fff}.seg{display:flex;gap:8px;margin-bottom:10px}.seg button{flex:1;background:var(--b50);color:var(--b6);padding:10px 6px}.seg button.on{background:var(--b);color:#fff}.seg button.on.o{background:var(--red)}.okmsg{color:var(--grn);font-size:14px;margin:8px 0}.in{color:var(--grn)}.ou{color:var(--red)}.c{text-align:center}
 </style>
 </head>
 <body>
@@ -58,7 +58,7 @@ function login(msg){
 async function start(user){
   const r=await sb.from('user_roles').select('role').eq('user_id',user.id).maybeSingle();
   if(!r.data){await sb.auth.signOut();return login('This account has no role. Ask the administrator.');}
-  S.admin=r.data.role==='admin';
+  S.admin=r.data.role==='admin';S.uid=user.id;
   await refs();shell();
 }
 async function refs(){
@@ -67,10 +67,10 @@ async function refs(){
 }
 function shell(){
   app.innerHTML=`<header><div><b>${NAME}</b><small>HERRY Inventory Management</small></div><button class="sec" id="lo">Log out</button></header><main id="v"></main>
-  <nav>${[['dash','Dashboard'],['inv','Inventory'],['stk','Stock'],['his','History'],['set','Setup']].map(([k,l])=>`<a href="#" data-t="${k}" class="${S.tab===k?'on':''}">${l}</a>`).join('')}</nav>`;
+  <nav>${[['dash','Dashboard'],['inv','Inventory'],['stk','Stock'],['his','History'],['stc','Stock take'],['set','Setup']].map(([k,l])=>`<a href="#" data-t="${k}" class="${S.tab===k?'on':''}">${l}</a>`).join('')}</nav>`;
   $('#lo').onclick=async()=>{await sb.auth.signOut();login()};
   document.querySelectorAll('nav a').forEach(a=>a.onclick=e=>{e.preventDefault();S.tab=a.dataset.t;shell()});
-  ({dash,inv,stk,his,set}[S.tab])();
+  ({dash,inv,stk,his,stc,set}[S.tab])();
 }
 async function dash(){
   $('#v').innerHTML='<div class="card">Loading…</div>';
@@ -82,13 +82,13 @@ async function dash(){
 }
 async function inv(){
   $('#v').innerHTML=`<div class="row"><h2 style="margin:0">Inventory</h2>${S.admin?'<button id="ad">+ Add product</button>':''}</div>
-  <input id="q" placeholder="Search name, SKU, brand, colour, size" value="${esc(S.q)}" style="margin-top:12px"><div id="ls"><div class="card">Loading…</div></div>`;
+  <input id="q" placeholder="Search or scan name, SKU, barcode, brand" value="${esc(S.q)}" style="margin-top:12px"><div id="ls"><div class="card">Loading…</div></div>`;
   if(S.admin)$('#ad').onclick=addForm;
   const {data,error}=await sb.from('v_stock_levels').select('*').order('product_name').limit(2000);
   if(error){$('#ls').innerHTML=`<div class="err">${esc(error.message)}</div>`;return}
   const draw=()=>{
     const q=S.q.toLowerCase();
-    const rows=data.filter(x=>!q||[x.product_name,x.sku,x.brand,x.category,x.colour,x.size].join(' ').toLowerCase().includes(q));
+    const rows=data.filter(x=>!q||[x.product_name,x.sku,x.barcode,x.brand,x.category,x.colour,x.size].join(' ').toLowerCase().includes(q));
     $('#ls').innerHTML=rows.length?rows.map(x=>`<div class="card row" data-v="${x.variant_id}" style="cursor:pointer"><div><b>${esc(x.product_name)}</b><div class="sku">${esc(x.sku)}</div><div style="font-size:13px;color:var(--mut)">${esc([x.brand,x.colour,x.size].filter(Boolean).join(' · '))}</div></div><div class="c"><b style="font-size:20px">${x.quantity}</b><br><span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span></div></div>`).join(''):'<div class="card c">No products yet.</div>';document.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{S.pre=e.dataset.v;S.tab='stk';shell()});
   };
   $('#q').oninput=e=>{S.q=e.target.value;draw()};draw();
@@ -101,7 +101,7 @@ function addForm(){
   <div class="row" style="margin-top:12px"><button class="sec" id="cn">Cancel</button><button id="sv">Save product</button></div>`;
   const add=()=>{
     const d=document.createElement('div');d.className='vr';
-    d.innerHTML='<div class="grid"><div><label>Colour</label><input class="vc"></div><div><label>Size</label><input class="vz"></div></div><label>SKU (auto, editable)</label><input class="vk"><div class="grid"><div><label>Opening qty</label><input class="vq" type="number" min="0" value="0" inputmode="numeric"></div><div><label>Min stock</label><input class="vm" type="number" min="0" value="0" inputmode="numeric"></div></div>';
+    d.innerHTML='<div class="grid"><div><label>Colour</label><input class="vc"></div><div><label>Size</label><input class="vz"></div></div><label>SKU (auto, editable)</label><input class="vk"><label>Barcode (scan or type, optional)</label><input class="vb"><div class="grid"><div><label>Opening qty</label><input class="vq" type="number" min="0" value="0" inputmode="numeric"></div><div><label>Min stock</label><input class="vm" type="number" min="0" value="0" inputmode="numeric"></div></div>';
     const k=d.querySelector('.vk');let manual=false;k.oninput=()=>manual=true;
     const gen=()=>{if(manual)return;const br=S.brands.find(b=>b.id===$('#pb').value);
       k.value=[ab(br?.code||br?.name,3),ab($('#pn').value,3),ab(d.querySelector('.vc').value,3),ab(d.querySelector('.vz').value,4)].filter(Boolean).join('-')};
@@ -113,7 +113,7 @@ function addForm(){
 async function save(){
   const er=$('#er');er.textContent='';const name=$('#pn').value.trim();
   if(!name)return er.textContent='Enter the product name.';
-  const vs=[...document.querySelectorAll('.vr')].map(d=>({sku:d.querySelector('.vk').value.trim().toUpperCase(),colour:d.querySelector('.vc').value.trim()||null,size:d.querySelector('.vz').value.trim()||null,opening_qty:+d.querySelector('.vq').value||0,min_stock:+d.querySelector('.vm').value||0}));
+  const vs=[...document.querySelectorAll('.vr')].map(d=>({sku:d.querySelector('.vk').value.trim().toUpperCase(),barcode:d.querySelector('.vb').value.trim()||null,colour:d.querySelector('.vc').value.trim()||null,size:d.querySelector('.vz').value.trim()||null,opening_qty:+d.querySelector('.vq').value||0,min_stock:+d.querySelector('.vm').value||0}));
   if(vs.some(v=>!v.sku))return er.textContent='Every variant needs a SKU.';
   if(new Set(vs.map(v=>v.sku)).size<vs.length)return er.textContent='Two variants have the same SKU.';
   $('#sv').disabled=true;
@@ -121,7 +121,7 @@ async function save(){
   if(error){$('#sv').disabled=false;return er.textContent=error.message}
   const {error:e2}=await sb.from('product_variants').insert(vs.map(v=>({...v,product_id:p.id})));
   if(e2){await sb.from('products').delete().eq('id',p.id);$('#sv').disabled=false;
-    return er.textContent=e2.message.includes('sku_key')?'A SKU already exists. SKUs must be unique.':e2.message}
+    return er.textContent=e2.message.includes('sku_key')?'A SKU already exists. SKUs must be unique.':e2.message.includes('barcode_key')?'A barcode already exists.':e2.message}
   S.tab='inv';shell();
 }
 function set(){
@@ -138,21 +138,21 @@ const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOS
 const REASONS={IN:['New delivery','Customer return','Transfer in','Other'],OUT:['Sale','Damaged','Missing','Transfer out','Other']};
 async function stk(){
   $('#v').innerHTML='<div class="card">Loading…</div>';
-  const {data,error}=await sb.from('v_stock_levels').select('variant_id,sku,product_name,colour,size,quantity').order('product_name').limit(5000);
+  const {data,error}=await sb.from('v_stock_levels').select('variant_id,sku,barcode,product_name,colour,size,quantity').order('product_name').limit(5000);
   if(error)return $('#v').innerHTML=`<div class="err">${esc(error.message)}</div>`;
   const items=data||[];let type='IN',cid=crypto.randomUUID();
   $('#v').innerHTML=`<h2>Stock movement</h2><div class="card"><div class="seg"><button id="ti" class="on">Stock IN +</button><button id="to" class="o">Stock OUT −</button></div>
-  <label>Find item (SKU or name)</label><input id="fs" placeholder="Type to filter" autocomplete="off"><select id="fv" size="5" style="padding:6px"></select>
+  <label>Find item (SKU or name)</label><input id="fs" placeholder="Type or scan SKU / barcode" autocomplete="off"><select id="fv" size="5" style="padding:6px"></select>
   <div id="bal" style="font-size:14px;color:var(--mut);margin-bottom:10px"></div>
   <label>Quantity</label><input id="fq" type="number" min="1" inputmode="numeric"><label>Date</label><input id="fd" type="date" value="${today()}"><label>Reason</label><select id="fr"></select><label>Reference no. (optional)</label><input id="ff"><label>Remarks (optional)</label><input id="fm">
   <div class="err" id="er"></div><div class="okmsg" id="ok"></div><button class="full" id="sv">Confirm Stock IN</button></div>`;
   const fv=$('#fv');
   const bal=()=>{const x=items.find(i=>i.variant_id===fv.value);$('#bal').textContent=x?`Current balance: ${x.quantity}`:'Select an item';};
   const fill=()=>{const q=$('#fs').value.toLowerCase(),keep=fv.value;
-    const rows=items.filter(x=>!q||[x.sku,x.product_name,x.colour,x.size].join(' ').toLowerCase().includes(q)).slice(0,100);
+    const rows=items.filter(x=>!q||[x.sku,x.barcode,x.product_name,x.colour,x.size].join(' ').toLowerCase().includes(q)).slice(0,100);
     fv.innerHTML=rows.map(x=>`<option value="${x.variant_id}">${esc(x.sku)} · ${esc(x.product_name)} ${esc([x.colour,x.size].filter(Boolean).join('/'))}</option>`).join('');
     if(S.pre&&rows.some(x=>x.variant_id===S.pre))fv.value=S.pre;else if(rows.some(x=>x.variant_id===keep))fv.value=keep;
-    S.pre=null;bal();};
+    if(rows.length===1)fv.value=rows[0].variant_id;S.pre=null;bal();};
   const setType=t=>{type=t;$('#ti').className=t==='IN'?'on':'';$('#to').className=t==='OUT'?'on o':'o';
     $('#fr').innerHTML=REASONS[t].map(r=>`<option>${r}</option>`).join('');$('#sv').textContent='Confirm Stock '+t;};
   $('#ti').onclick=()=>setType('IN');$('#to').onclick=()=>setType('OUT');
@@ -189,6 +189,71 @@ async function his(){
       const {error}=await sb.rpc('reverse_stock_transaction',{p_txn_id:b.dataset.r,p_reason:'Correction'});
       if(error)return alert(error.message);his();});};
   $('#hq').oninput=draw;draw();
+}
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+async function stc(){
+  $('#v').innerHTML='<div class="card">Loading…</div>';
+  const {data,error}=await sb.from('stock_take_sessions').select('*').order('created_at',{ascending:false}).limit(50);
+  if(error)return $('#v').innerHTML=`<div class="err">${esc(error.message)}</div>`;
+  const now=new Date();
+  $('#v').innerHTML=`<h2>Stock take</h2>${S.admin?`<div class="card"><label>Month</label><select id="sm">${MN.map((m,i)=>`<option value="${i+1}" ${i===now.getMonth()?'selected':''}>${m}</option>`).join('')}</select><label>Year</label><input id="sy" type="number" value="${now.getFullYear()}"><label>Scope</label><select id="sc"><option value="">All inventory</option>${S.cats.map(c=>`<option value="c:${c.id}">Category: ${esc(c.name)}</option>`).join('')}${S.brands.map(b=>`<option value="b:${b.id}">Brand: ${esc(b.name)}</option>`).join('')}</select><div class="err" id="er"></div><button class="full" id="ns">Start new stock take</button></div>`:''}
+  ${(data||[]).map(x=>`<div class="card row" data-s="${x.id}" style="cursor:pointer"><div><b>${MN[x.period_month-1]} ${x.period_year}</b><div class="sku">${x.scope_key==='ALL'?'All inventory':'Partial scope'}</div></div><span class="badge ${x.status==='in_progress'||x.status==='review'?'low':'ok'}">${x.status.replace('_',' ').toUpperCase()}</span></div>`).join('')||'<div class="card c">No stock takes yet.</div>'}`;
+  document.querySelectorAll('[data-s]').forEach(e=>e.onclick=()=>stcOpen(e.dataset.s));
+  if(S.admin)$('#ns').onclick=async()=>{
+    const sc=$('#sc').value,er=$('#er');er.textContent='';$('#ns').disabled=true;
+    const {data:id,error}=await sb.rpc('start_stock_take',{p_year:+$('#sy').value,p_month:+$('#sm').value,p_category:sc.startsWith('c:')?sc.slice(2):null,p_brand:sc.startsWith('b:')?sc.slice(2):null});
+    $('#ns').disabled=false;
+    if(error)return er.textContent=/duplicate|unique/i.test(error.message)?'A stock take for this month and scope already exists.':error.message;
+    stcOpen(id);
+  };
+}
+async function stcOpen(id){
+  $('#v').innerHTML='<div class="card">Loading…</div>';
+  const [a,b]=await Promise.all([sb.from('stock_take_sessions').select('*').eq('id',id).single(),
+    sb.from('stock_take_items').select('id,system_qty,physical_qty,variance,remarks,product_variants(sku,barcode,colour,size,products(name))').eq('session_id',id).limit(5000)]);
+  if(a.error||b.error)return $('#v').innerHTML=`<div class="err">${esc((a.error||b.error).message)}</div>`;
+  const ses=a.data,items=b.data.sort((x,y)=>x.product_variants.sku.localeCompare(y.product_variants.sku));
+  const open=ses.status==='in_progress';let q='',onlyU=false;
+  $('#v').innerHTML=`<div class="row"><h2 style="margin:0">${MN[ses.period_month-1]} ${ses.period_year}</h2><button class="sec" id="bk">Back</button></div><div id="sm2" class="card" style="margin-top:12px"></div>
+  ${open?`<input id="sq" placeholder="Search or scan SKU / barcode"><label style="display:block;margin-bottom:10px"><input type="checkbox" id="su" style="width:auto;margin:0 8px 0 0">Show uncounted only</label>`:''}
+  <div id="si"></div><div class="err" id="er"></div><div id="act"></div>`;
+  const badge=i=>i.physical_qty===null?'':i.variance===0?'<span class="badge mt">MATCH</span>':i.variance<0?`<span class="badge sh">${i.variance}</span>`:`<span class="badge ex">+${i.variance}</span>`;
+  const sum=()=>{const c=items.filter(i=>i.physical_qty!==null),sh=c.filter(i=>i.variance<0).reduce((t,i)=>t+i.variance,0),ex=c.filter(i=>i.variance>0).reduce((t,i)=>t+i.variance,0);
+    $('#sm2').innerHTML=`<div class="row"><span>Counted</span><b>${c.length} / ${items.length}</b></div><div class="row"><span>Shortage</span><b class="ou">${sh}</b></div><div class="row"><span>Excess</span><b style="color:var(--amb)">+${ex}</b></div><div class="row"><span>Status</span><b>${ses.status.replace('_',' ')}</b></div>`;};
+  const draw=()=>{const ql=q.toLowerCase();
+    const rows=items.filter(i=>{const v=i.product_variants;return(!ql||[v.sku,v.barcode,v.products.name].join(' ').toLowerCase().includes(ql))&&(!onlyU||i.physical_qty===null)}).slice(0,300);
+    $('#si').innerHTML=rows.map(i=>{const v=i.product_variants;return `<div class="card"><div class="row"><div><b>${esc(v.products.name)}</b><div class="sku">${esc(v.sku)} · ${esc([v.colour,v.size].filter(Boolean).join('/'))}</div></div><div class="c"><span class="sku">System</span><br><b>${i.system_qty}</b></div></div>
+    <div class="row" style="margin-top:8px"><input class="pq" data-i="${i.id}" type="number" min="0" inputmode="numeric" placeholder="Physical count" value="${i.physical_qty??''}" ${open?'':'disabled'} style="margin:0;flex:1"><span id="b${i.id}">${badge(i)}</span></div>
+    ${open||i.remarks?`<input class="rm" data-i="${i.id}" placeholder="Remarks (missing / excess)" value="${esc(i.remarks||'')}" ${open?'':'disabled'} style="margin:8px 0 0">`:''}</div>`}).join('')||'<div class="card c">Nothing to show.</div>';};
+  $('#si').addEventListener('change',async e=>{
+    const t=e.target,iid=t.dataset.i;if(!iid)return;const it=items.find(x=>x.id===iid);
+    if(t.classList.contains('pq')){
+      const val=t.value===''?null:Math.max(0,parseInt(t.value,10));
+      const {error}=await sb.from('stock_take_items').update({physical_qty:val,counted_at:new Date().toISOString(),counted_by:S.uid}).eq('id',iid);
+      if(error)return alert(error.message);
+      it.physical_qty=val;it.variance=val===null?null:val-it.system_qty;$('#b'+iid).innerHTML=badge(it);sum();
+    }else if(t.classList.contains('rm')){
+      const {error}=await sb.from('stock_take_items').update({remarks:t.value||null}).eq('id',iid);
+      if(error)return alert(error.message);it.remarks=t.value;
+    }});
+  if(open){$('#sq').oninput=e=>{q=e.target.value;draw()};$('#su').onchange=e=>{onlyU=e.target.checked;draw()};}
+  $('#bk').onclick=stc;sum();draw();
+  const er=$('#er'),act=$('#act');
+  act.innerHTML=`${open&&S.admin?'<button class="full" id="ap" style="margin-bottom:10px">Finish: apply adjustments</button>':''}${ses.status==='confirmed'&&S.admin?'<button class="full" id="cl" style="margin-bottom:10px">Close &amp; archive</button>':''}<button class="sec full" id="ex">Export CSV</button>`;
+  if($('#ap'))$('#ap').onclick=async()=>{
+    const unc=items.filter(i=>i.physical_qty===null).length,diff=items.filter(i=>i.physical_qty!==null&&i.variance!==0).length;
+    if(unc)return er.textContent=`${unc} item(s) are not counted yet.`;
+    if(!confirm(`Apply ${diff} stock adjustment(s)? Each is recorded as a new transaction.`))return;
+    const {error}=await sb.rpc('apply_stock_take',{p_session_id:id});
+    if(error)return er.textContent=error.message;stcOpen(id);};
+  if($('#cl'))$('#cl').onclick=async()=>{
+    if(!confirm('Close and archive this stock take?'))return;
+    const {error}=await sb.from('stock_take_sessions').update({status:'closed',closed_at:new Date().toISOString()}).eq('id',id);
+    if(error)return er.textContent=error.message;stcOpen(id);};
+  $('#ex').onclick=()=>{
+    const rows=[['PETRONAS SHOP HERRY'],['Stock take',MN[ses.period_month-1]+' '+ses.period_year,'Status',ses.status],[],['SKU','Product','Colour','Size','System','Physical','Variance','Remarks']].concat(items.map(i=>{const v=i.product_variants;return[v.sku,v.products.name,v.colour||'',v.size||'',i.system_qty,i.physical_qty??'',i.variance??'',i.remarks||'']}));
+    const t=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=`stocktake-${ses.period_year}-${ses.period_month}.csv`;a.click();};
 }
 boot();
 </script>
