@@ -96,7 +96,7 @@ const sm=a=>a.reduce((t,x)=>({d:t.d+(x.display_qty||0),s:t.s+(x.store_qty||0)}),
 const tree=(rows,open)=>{const B=grp(rows);
   return Object.keys(B).sort().map(b=>{const cats=B[b],t=sm(Object.values(cats).flatMap(c=>Object.values(c).flat()));
     return `<details class="grp" ${open?'open':''}><summary><b>${esc(b)}</b><span class="sku">${t.d+t.s} units</span></summary>${Object.keys(cats).sort().map(c=>{const P=cats[c],t2=sm(Object.values(P).flat());
-      return `<details class="sub" ${open?'open':''}><summary>${esc(c)}<span>${t2.d+t2.s}</span></summary>${Object.keys(P).sort().map(pn=>`<div class="card"><div class="row"><b>${esc(pn)}</b>${S.admin?`<button class="sec" style="padding:6px 10px;color:var(--red)" data-dp="${P[pn][0].product_id}" data-pn="${esc(pn)}">Delete</button>`:''}</div>${P[pn].sort(vsort).map(x=>`<div class="row vrow" data-v="${x.variant_id}"><span>${esc([x.colour,x.size].filter(Boolean).join(' · ')||'—')}<div class="sku">${esc(x.sku)}</div></span><span class="c"><b style="font-size:18px">${x.quantity}</b> <span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span><div class="sku">Display ${x.display_qty} · Store ${x.store_qty}</div></span></div>`).join('')}</div>`).join('')}</details>`}).join('')}</details>`}).join('');};
+      return `<details class="sub" ${open?'open':''}><summary>${esc(c)}<span>${t2.d+t2.s}</span></summary>${Object.keys(P).sort().map(pn=>`<div class="card"><div class="row"><b>${esc(pn)}</b>${S.admin?`<span style="display:flex;gap:6px"><button class="sec" style="padding:6px 10px" data-ep="${P[pn][0].product_id}">Edit</button><button class="sec" style="padding:6px 10px;color:var(--red)" data-dp="${P[pn][0].product_id}" data-pn="${esc(pn)}">Delete</button></span>`:''}</div>${P[pn].sort(vsort).map(x=>`<div class="row vrow" data-v="${x.variant_id}"><span>${esc([x.colour,x.size].filter(Boolean).join(' · ')||'—')}<div class="sku">${esc(x.sku)}</div></span><span class="c"><b style="font-size:18px">${x.quantity}</b> <span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span><div class="sku">Display ${x.display_qty} · Store ${x.store_qty}</div></span></div>`).join('')}</div>`).join('')}</details>`}).join('')}</details>`}).join('');};
 async function inv(){
   $('#v').innerHTML=`<div class="row"><h2 style="margin:0">Stock</h2>${S.admin?'<button id="ad">+ Add product</button>':''}</div><input id="q" placeholder="Search or scan name, SKU, barcode, brand" value="${esc(S.q)}" style="margin-top:12px"><div id="ls"><div class="card">Loading…</div></div>`;
   if(S.admin)$('#ad').onclick=addForm;
@@ -106,6 +106,7 @@ async function inv(){
     const rows=data.filter(x=>!q||[x.product_name,x.sku,x.barcode,x.brand,x.category,x.colour,x.size].join(' ').toLowerCase().includes(q));
     $('#ls').innerHTML=rows.length?tree(rows,!!q):'<div class="card c">No products yet.</div>';
     document.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{S.pre=e.dataset.v;S.tab='dly';shell()});
+    document.querySelectorAll('[data-ep]').forEach(b=>b.onclick=()=>editProduct(b.dataset.ep));
     document.querySelectorAll('[data-dp]').forEach(b=>b.onclick=async()=>{
       if(!confirm(`Delete "${b.dataset.pn}" with ALL its colours, sizes and stock records? This cannot be undone.`))return;
       const {error}=await sb.rpc('delete_product',{p_product_id:b.dataset.dp});
@@ -304,6 +305,47 @@ async function rpt(){
     const out=[['Pet Shop Stock - Stock report',dt],[],['Brand','Item type','Product','Colour','Size','SKU','Barcode','On display','Store','Total']].concat(rows.slice().sort((x,y)=>(x.brand||'').localeCompare(y.brand||'')||(x.category||'').localeCompare(y.category||'')||x.product_name.localeCompare(y.product_name)||vsort(x,y)).map(x=>[x.brand||'',x.category||'',x.product_name,x.colour||'',x.size||'',x.sku,x.barcode||'',x.display_qty,x.store_qty,x.quantity]));
     const t=out.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download='pet-shop-stock-report.csv';a.click();};
+}
+async function editProduct(id){
+  $('#v').innerHTML='<div class="card">Loading…</div>';
+  const [p,v]=await Promise.all([sb.from('products').select('*').eq('id',id).single(),sb.from('product_variants').select('*').eq('product_id',id)]);
+  if(p.error||v.error)return $('#v').innerHTML=`<div class="err">${esc((p.error||v.error).message)}</div>`;
+  const pr=p.data,vars=(v.data||[]).sort(vsort);
+  const opt=(a,sel)=>'<option value="">— none —</option>'+a.filter(x=>x.status==='active'||x.id===sel).map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.name)}</option>`).join('');
+  $('#v').innerHTML=`<div class="row"><h2 style="margin:0">Edit product</h2><button class="sec" id="bk">Back</button></div>
+  <div class="card" style="margin-top:12px"><label>Product name</label><input id="en" value="${esc(pr.name)}"><label>Category</label><select id="ec">${opt(S.cats,pr.category_id)}</select><label>Brand</label><select id="eb">${opt(S.brands,pr.brand_id)}</select><label>Unit</label><input id="eu" value="${esc(pr.unit||'pcs')}"><label style="display:block"><input type="checkbox" id="eos" style="width:auto;margin:0 8px 0 0" ${vars.length&&vars.every(x=>x.size==='One Size')?'checked':''}>One size only (for new variations)</label></div>
+  <h2>Current variations</h2>${vars.map(x=>`<div class="vr" data-id="${x.id}"><div class="sku" style="margin-bottom:6px">SKU: ${esc(x.sku)} (cannot be changed)</div><div class="grid"><div><label>Colour</label><input class="xc" value="${esc(x.colour||'')}"></div><div><label>Size</label><input class="xz" value="${esc(x.size||'')}"></div></div><div class="grid"><div><label>Barcode</label><input class="xb" value="${esc(x.barcode||'')}"></div><div><label>Min stock</label><input class="xm" type="number" min="0" inputmode="numeric" value="${x.min_stock}"></div></div></div>`).join('')}
+  <h2>Add more variations</h2><div id="nv"></div><button class="sec full" id="av">+ Add variation</button><div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="sec" id="cn">Cancel</button><button id="sv">Save changes</button></div>`;
+  const br=()=>S.brands.find(b=>b.id===$('#eb').value);
+  const one=()=>document.querySelectorAll('.nz').forEach(z=>{z.disabled=$('#eos').checked;if($('#eos').checked){z.value='One Size';z.dispatchEvent(new Event('input'))}});
+  const add=()=>{
+    const d=document.createElement('div');d.className='nr vr';
+    d.innerHTML='<div class="grid"><div><label>Colour</label><input class="nc"></div><div><label>Size</label><input class="nz"></div></div><label>SKU (auto, editable)</label><input class="nk"><label>Barcode (optional)</label><input class="nb"><div class="grid"><div><label>On display</label><input class="nd" type="number" min="0" value="0" inputmode="numeric"></div><div><label>In store</label><input class="nq" type="number" min="0" value="0" inputmode="numeric"></div></div><label>Min stock (total)</label><input class="nm" type="number" min="0" value="0" inputmode="numeric">';
+    const k=d.querySelector('.nk');let manual=false;k.oninput=()=>manual=true;
+    const gen=()=>{if(manual)return;const sz=d.querySelector('.nz').value;k.value=[ab(br()?.code||br()?.name,3),ab($('#en').value,3),ab(d.querySelector('.nc').value,3),sz==='One Size'?'OS':ab(sz,4)].filter(Boolean).join('-')};
+    ['.nc','.nz'].forEach(q=>d.querySelector(q).oninput=gen);
+    $('#nv').appendChild(d);one();};
+  $('#eos').onchange=one;$('#av').onclick=add;$('#bk').onclick=inv;$('#cn').onclick=inv;
+  $('#sv').onclick=async()=>{
+    const er=$('#er');er.textContent='';
+    const name=$('#en').value.trim();if(!name)return er.textContent='Enter the product name.';
+    const nv=[...document.querySelectorAll('.nr')].map(d=>({product_id:id,sku:d.querySelector('.nk').value.trim().toUpperCase(),colour:d.querySelector('.nc').value.trim()||null,size:d.querySelector('.nz').value.trim()||null,barcode:d.querySelector('.nb').value.trim()||null,opening_qty:+d.querySelector('.nq').value||0,opening_display:+d.querySelector('.nd').value||0,min_stock:+d.querySelector('.nm').value||0}));
+    if(nv.some(x=>!x.sku))return er.textContent='Every new variation needs a SKU.';
+    if(new Set(nv.map(x=>x.sku)).size<nv.length)return er.textContent='Two new variations have the same SKU.';
+    $('#sv').disabled=true;
+    const fail=m=>{$('#sv').disabled=false;er.textContent=m};
+    let r=await sb.from('products').update({name,category_id:$('#ec').value||null,brand_id:$('#eb').value||null,unit:$('#eu').value||'pcs',updated_at:new Date().toISOString()}).eq('id',id);
+    if(r.error)return fail(r.error.message);
+    for(const d of document.querySelectorAll('.vr[data-id]')){
+      const o=vars.find(x=>x.id===d.dataset.id),n={colour:d.querySelector('.xc').value.trim()||null,size:d.querySelector('.xz').value.trim()||null,barcode:d.querySelector('.xb').value.trim()||null,min_stock:+d.querySelector('.xm').value||0};
+      if(n.colour===o.colour&&n.size===o.size&&n.barcode===o.barcode&&n.min_stock===o.min_stock)continue;
+      r=await sb.from('product_variants').update(n).eq('id',o.id);
+      if(r.error)return fail(`${o.sku}: `+(r.error.message.includes('barcode_key')?'that barcode is already used.':r.error.message));
+    }
+    if(nv.length){r=await sb.from('product_variants').insert(nv);
+      if(r.error)return fail(r.error.message.includes('sku_key')?'A SKU already exists. SKUs must be unique.':r.error.message.includes('barcode_key')?'A barcode already exists.':r.error.message);}
+    S.tab='inv';shell();
+  };
 }
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 boot();
