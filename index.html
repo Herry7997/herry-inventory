@@ -74,7 +74,7 @@ async function refs(){
 }
 function shell(){
   app.innerHTML=`<header><div><b>${NAME}</b><small>Inventory &amp; Stock</small></div><button class="sec" id="lo">${S.admin?'Admin log out':'Admin'}</button></header><main id="v"></main>
-  <nav>${(S.admin?[['dash','Home'],['inv','Stock'],['dly','Daily'],['chk','Check'],['his','History'],['rpt','Report'],['set','Setup']]:[['dash','Home'],['inv','Stock'],['dly','Daily'],['chk','Check'],['his','History']]).map(([k,l])=>`<a href="#" data-t="${k}" class="${S.tab===k?'on':''}">${l}</a>`).join('')}</nav>`;
+  <nav>${(S.admin?[['dash','Home'],['inv','Stock'],['dly','Update'],['chk','Check'],['his','History'],['rpt','Report'],['set','Setup']]:[['dash','Home'],['inv','Stock'],['dly','Update'],['chk','Check'],['his','History']]).map(([k,l])=>`<a href="#" data-t="${k}" class="${S.tab===k?'on':''}">${l}</a>`).join('')}</nav>`;
   $('#lo').onclick=async()=>{if(S.admin){await sb.auth.signOut();boot();}else login();};
   document.querySelectorAll('nav a').forEach(a=>a.onclick=e=>{e.preventDefault();S.tab=a.dataset.t;shell()});
   if(!S.admin&&['rpt','set'].includes(S.tab))S.tab='dash';
@@ -164,24 +164,35 @@ const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOS
 const REASONS={IN:['New delivery','Customer return','Transfer in','Other'],OUT:['Sale','Damaged','Missing','Transfer out','Other']};
 async function dly(){
   $('#v').innerHTML='<div class="card">Loading…</div>';
-  const {data,error}=await sb.from('v_stock_levels').select('variant_id,sku,barcode,product_name,colour,size,quantity,display_qty,store_qty').order('product_name').limit(5000);
+  const {data,error}=await sb.from('v_stock_levels').select('variant_id,sku,barcode,product_name,colour,size,brand,category,quantity,display_qty,store_qty').order('product_name').limit(5000);
   if(error)return $('#v').innerHTML=`<div class="err">${esc(error.message)}</div>`;
-  const items=data||[],cur={},val={},cids={};
+  const items=data||[],cur={},val={},cids={},open=new Set();
   items.forEach(x=>cur[x.variant_id]={d:x.display_qty,s:x.store_qty});
-  $('#v').innerHTML=`<h2>Daily update</h2><div style="font-size:13px;color:var(--mut);margin-bottom:10px">Type the actual count for Display and Store. Only items you change are saved.</div>
-  <input id="fs" placeholder="Search or scan name, SKU, barcode" autocomplete="off"><div class="okmsg" id="ok"></div><div class="err" id="er"></div><div id="dl"></div><div style="height:80px"></div>
+  const GM={};items.forEach(x=>{const k=(x.brand||'')+'|'+(x.category||'')+'|'+x.product_name;(GM[k]=GM[k]||{name:x.product_name,brand:x.brand,cat:x.category,vars:[]}).vars.push(x)});
+  const G=Object.values(GM).sort((a,b)=>(a.brand||'').localeCompare(b.brand||'')||(a.cat||'').localeCompare(b.cat||'')||a.name.localeCompare(b.name));
+  const GI={};G.forEach((g,i)=>{g.id='g'+i;GI[g.id]=g;g.vars.sort(vsort)});
+  const gv=x=>val[x.variant_id]||cur[x.variant_id];
+  const gsum=g=>{let d=0,s=0,e=0;g.vars.forEach(x=>{const v=gv(x),c=cur[x.variant_id];d+=v.d;s+=v.s;if(v.d!==c.d||v.s!==c.s)e++});
+    return `Display <b>${d}</b> · Store <b>${s}</b> · Total <b>${d+s}</b>${e?` · <span style="color:var(--amb)">${e} edited</span>`:''}`;};
+  $('#v').innerHTML=`<h2>Update stock count</h2><div style="font-size:13px;color:var(--mut);margin-bottom:10px">Update whenever you check stock (for example Monday, then Wednesday). Pick the date of the count, tap an item to open its colours / sizes, then type the actual Display and Store count. Only items you change are saved.</div>
+  <label>Date of this count</label><input id="fd" type="date" value="${today()}"><input id="fs" placeholder="Search or scan name, SKU, barcode" autocomplete="off"><div class="okmsg" id="ok"></div><div class="err" id="er"></div><div id="dl"></div><div style="height:80px"></div>
   <div style="position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));padding:8px 14px;background:var(--bg);border-top:1px solid var(--bd)"><button class="full" id="sv" disabled>No changes</button></div>`;
   const changes=()=>{const c=[];for(const id in val){for(const f of ['d','s'])if(val[id][f]!==cur[id][f])c.push({id,f,from:cur[id][f],to:val[id][f]});}return c;};
   const bar=()=>{const n=changes().length;$('#sv').disabled=!n;$('#sv').textContent=n?`Save ${n} change${n>1?'s':''}`:'No changes';};
   const draw=()=>{const q=$('#fs').value.toLowerCase();
-    const rows=items.filter(x=>!q||[x.sku,x.barcode,x.product_name,x.colour,x.size].join(' ').toLowerCase().includes(q)).slice(0,200);
-    $('#dl').innerHTML=rows.map(x=>{const v=val[x.variant_id]||cur[x.variant_id];return `<div class="card"><b>${esc(x.product_name)}</b><div class="sku">${esc(x.sku)} · ${esc([x.colour,x.size].filter(Boolean).join('/'))}</div>
-    <div class="grid" style="margin-top:8px"><div><label>Display</label><input class="dq" data-v="${x.variant_id}" data-f="d" type="number" min="0" inputmode="numeric" value="${v.d}" style="margin:0;text-align:center;font-size:20px"></div><div><label>Store</label><input class="dq" data-v="${x.variant_id}" data-f="s" type="number" min="0" inputmode="numeric" value="${v.s}" style="margin:0;text-align:center;font-size:20px"></div></div>
-    <div style="margin-top:6px;font-size:13px;color:var(--mut)">Total: <b id="t${x.variant_id}">${v.d+v.s}</b></div></div>`}).join('')||'<div class="card c">No items found.</div>';};
+    $('#dl').innerHTML=G.map(g=>{
+      const vars=q?g.vars.filter(x=>[x.sku,x.barcode,x.product_name,x.colour,x.size,x.brand].join(' ').toLowerCase().includes(q)):g.vars;
+      if(!vars.length)return '';
+      return `<details class="card" data-k="${g.id}" ${q||open.has(g.id)?'open':''}><summary><div class="row"><div><b>${esc(g.name)}</b><div class="sku">${esc([g.brand,g.cat].filter(Boolean).join(' · '))}</div></div><span style="color:var(--mut);font-size:12px">${g.vars.length} variation${g.vars.length>1?'s':''} ▾</span></div><div id="${g.id}" style="font-size:13px;color:var(--mut);margin-top:6px">${gsum(g)}</div></summary>
+      ${vars.map(x=>{const v=gv(x);return `<div style="border-top:1px solid var(--bd);margin-top:10px;padding-top:8px"><div class="row"><b>${esc([x.colour,x.size].filter(Boolean).join(' · ')||x.sku)}</b><span class="sku">${esc(x.sku)}</span></div>
+      <div class="grid" style="margin-top:6px"><div><label>Display</label><input class="dq" data-v="${x.variant_id}" data-f="d" data-g="${g.id}" type="number" min="0" inputmode="numeric" value="${v.d}" style="margin:0;text-align:center;font-size:20px"></div><div><label>Store</label><input class="dq" data-v="${x.variant_id}" data-f="s" data-g="${g.id}" type="number" min="0" inputmode="numeric" value="${v.s}" style="margin:0;text-align:center;font-size:20px"></div></div>
+      <div style="margin-top:4px;font-size:13px;color:var(--mut)">Total: <b id="t${x.variant_id}">${v.d+v.s}</b></div></div>`}).join('')}</details>`}).join('')||'<div class="card c">No items found.</div>';};
+  $('#dl').addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k||$('#fs').value)return;e.target.open?open.add(k):open.delete(k);},true);
   $('#dl').addEventListener('input',e=>{const id=e.target.dataset.v,f=e.target.dataset.f;if(!id)return;
     val[id]=val[id]||{...cur[id]};
     val[id][f]=e.target.value===''?cur[id][f]:Math.max(0,parseInt(e.target.value,10)||0);
-    $('#t'+id).textContent=val[id].d+val[id].s;bar();});
+    $('#t'+id).textContent=val[id].d+val[id].s;
+    $('#'+e.target.dataset.g).innerHTML=gsum(GI[e.target.dataset.g]);bar();});
   $('#fs').oninput=draw;
   $('#fs').onkeydown=e=>{if(e.key==='Enter'){const i=document.querySelector('.dq');if(i)i.focus();}};
   if(S.pre){const x=items.find(i=>i.variant_id===S.pre);if(x)$('#fs').value=x.sku;S.pre=null;}
@@ -191,12 +202,12 @@ async function dly(){
     const ch=changes();if(!ch.length)return;
     const by={};ch.forEach(c=>{(by[c.id]=by[c.id]||[]).push(`${c.f==='d'?'Display':'Store'} ${c.from}→${c.to}`)});
     const lines=Object.keys(by).map(id=>`${items.find(i=>i.variant_id===id).sku}: ${by[id].join(', ')}`);
-    if(!confirm(`Save ${ch.length} change(s)?\n`+lines.slice(0,12).join('\n')+(lines.length>12?'\n…':'')))return;
+    if(!confirm(`Save ${ch.length} change(s) for ${$('#fd').value||today()}?\n`+lines.slice(0,12).join('\n')+(lines.length>12?'\n…':'')))return;
     $('#sv').disabled=true;let done=0;const fail=[];
     for(const c of ch){
       const key=c.id+c.f+c.to;cids[key]=cids[key]||crypto.randomUUID();
       const loc=c.f==='d'?'display':'store',delta=c.to-c.from,x=items.find(i=>i.variant_id===c.id);
-      const {data:r,error}=await sb.rpc('post_stock_transaction',{p_variant_id:c.id,p_type:delta>0?'IN':'OUT',p_qty:Math.abs(delta),p_reason:'Manual update',p_txn_date:today(),p_reference:null,p_remarks:null,p_client_txn_id:cids[key],p_location:loc});
+      const {data:r,error}=await sb.rpc('post_stock_transaction',{p_variant_id:c.id,p_type:delta>0?'IN':'OUT',p_qty:Math.abs(delta),p_reason:'Manual update',p_txn_date:$('#fd').value||today(),p_reference:null,p_remarks:null,p_client_txn_id:cids[key],p_location:loc});
       if(error)fail.push(`${x.sku}: ${error.message}`);
       else{cur[c.id][c.f]=r.new_balance;if(val[c.id])val[c.id][c.f]=r.new_balance;delete cids[key];done++;}
     }
@@ -220,7 +231,7 @@ async function his(){
     const rows=data.filter(t=>(S.f==='ALL'||t.txn_type===S.f)&&(!q||(t.product_variants.sku+' '+t.product_variants.products.name).toLowerCase().includes(q)));
     $('#hl').innerHTML=rows.length?rows.map(t=>{const v=t.product_variants,c=t.qty_change>0?'in':'ou';
       return `<div class="card"><div class="row"><div><b>${esc(v.products.name)}</b><div class="sku">${esc(v.sku)} · ${esc([v.colour,v.size].filter(Boolean).join('/'))}</div></div><div class="c"><b class="${c}" style="font-size:20px">${t.qty_change>0?'+':''}${t.qty_change}</b><br><span class="sku">${t.previous_balance} → ${t.new_balance}</span></div></div>
-      <div style="font-size:13px;color:var(--mut);margin-top:8px">#${t.txn_no} · ${t.txn_date} · ${t.txn_type} · ${t.location==='display'?'Display':'Store'} · ${esc(t.reason)}${t.reference_no?' · Ref '+esc(t.reference_no):''}${t.remarks?' · '+esc(t.remarks):''}${t.profiles?' · '+esc(t.profiles.full_name):''}</div>
+      <div style="font-size:13px;color:var(--mut);margin-top:8px">#${t.txn_no} · ${t.txn_date} · ${t.reason==='Manual update'?'COUNT':t.txn_type} · ${t.location==='display'?'Display':'Store'} · ${esc(t.reason)}${t.reference_no?' · Ref '+esc(t.reference_no):''}${t.remarks?' · '+esc(t.remarks):''}${t.profiles?' · '+esc(t.profiles.full_name):''}</div>
       ${S.admin?`<div style="margin-top:8px;display:flex;gap:8px">${!t.reverses_txn_id&&!['OPENING','MOVE'].includes(t.txn_type)?`<button class="sec" style="padding:8px 12px" data-r="${t.id}">Reverse</button>`:''}<button class="sec" style="padding:8px 12px;color:var(--red)" data-d="${t.id}">Delete</button></div>`:''}</div>`}).join(''):'<div class="card c">No transactions.</div>';
     document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{
       if(!confirm('Delete this record? The stock balance is recalculated as if it never happened.'))return;
