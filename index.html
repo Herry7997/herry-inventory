@@ -96,16 +96,20 @@ const sm=a=>a.reduce((t,x)=>({d:t.d+(x.display_qty||0),s:t.s+(x.store_qty||0)}),
 const tree=(rows,open)=>{const B=grp(rows);
   return Object.keys(B).sort().map(b=>{const cats=B[b],t=sm(Object.values(cats).flatMap(c=>Object.values(c).flat()));
     return `<details class="grp" ${open?'open':''}><summary><b>${esc(b)}</b><span class="sku">${t.d+t.s} units</span></summary>${Object.keys(cats).sort().map(c=>{const P=cats[c],t2=sm(Object.values(P).flat());
-      return `<details class="sub" ${open?'open':''}><summary>${esc(c)}<span>${t2.d+t2.s}</span></summary>${Object.keys(P).sort().map(pn=>`<div class="card"><div class="row"><b>${esc(pn)}</b>${S.admin?`<span style="display:flex;gap:6px"><button class="sec" style="padding:6px 10px" data-ep="${P[pn][0].product_id}">Edit</button><button class="sec" style="padding:6px 10px;color:var(--red)" data-dp="${P[pn][0].product_id}" data-pn="${esc(pn)}">Delete</button></span>`:''}</div>${P[pn].sort(vsort).map(x=>`<div class="row vrow" data-v="${x.variant_id}"><span>${esc([x.colour,x.size].filter(Boolean).join(' · ')||'—')}<div class="sku">${esc(x.sku)}</div></span><span class="c"><b style="font-size:18px">${x.quantity}</b> <span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span><div class="sku">Display ${x.display_qty} · Store ${x.store_qty}</div></span></div>`).join('')}</div>`).join('')}</details>`}).join('')}</details>`}).join('');};
+      return `<details class="sub" ${open?'open':''}><summary>${esc(c)}<span>${t2.d+t2.s}</span></summary>${Object.keys(P).sort().map(pn=>`<div class="card"><div class="row"><b>${esc(pn)}</b>${S.admin?`<span style="display:flex;gap:6px"><button class="sec" style="padding:6px 10px" data-cp="${P[pn][0].product_id}">Copy</button><button class="sec" style="padding:6px 10px" data-ep="${P[pn][0].product_id}">Edit</button><button class="sec" style="padding:6px 10px;color:var(--red)" data-dp="${P[pn][0].product_id}" data-pn="${esc(pn)}">Delete</button></span>`:''}</div>${P[pn].sort(vsort).map(x=>`<div class="row vrow" data-v="${x.variant_id}"><span>${esc([x.colour,x.size].filter(Boolean).join(' · ')||'—')}<div class="sku">${esc(x.sku)}</div></span><span class="c"><b style="font-size:18px">${x.quantity}</b> <span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span><div class="sku">Display ${x.display_qty} · Store ${x.store_qty}</div></span></div>`).join('')}</div>`).join('')}</details>`}).join('')}</details>`}).join('');};
 async function inv(){
   $('#v').innerHTML=`<div class="row"><h2 style="margin:0">Stock</h2>${S.admin?'<button id="ad">+ Add product</button>':''}</div><input id="q" placeholder="Search or scan name, SKU, barcode, brand" value="${esc(S.q)}" style="margin-top:12px"><div id="ls"><div class="card">Loading…</div></div>`;
-  if(S.admin)$('#ad').onclick=addForm;
+  if(S.admin)$('#ad').onclick=()=>addForm();
   const {data,error}=await sb.from('v_stock_levels').select('*').limit(5000);
   if(error){$('#ls').innerHTML=`<div class="err">${esc(error.message)}</div>`;return}
   const draw=()=>{const q=S.q.toLowerCase();
     const rows=data.filter(x=>!q||[x.product_name,x.sku,x.barcode,x.brand,x.category,x.colour,x.size].join(' ').toLowerCase().includes(q));
     $('#ls').innerHTML=rows.length?tree(rows,!!q):'<div class="card c">No products yet.</div>';
     document.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{S.pre=e.dataset.v;S.tab='dly';shell()});
+    document.querySelectorAll('[data-cp]').forEach(b=>b.onclick=async()=>{
+      const [p,v]=await Promise.all([sb.from('products').select('*').eq('id',b.dataset.cp).single(),sb.from('product_variants').select('*').eq('product_id',b.dataset.cp)]);
+      if(p.error||v.error)return alert((p.error||v.error).message);
+      addForm({p:p.data,v:(v.data||[]).sort(vsort)});});
     document.querySelectorAll('[data-ep]').forEach(b=>b.onclick=()=>editProduct(b.dataset.ep));
     document.querySelectorAll('[data-dp]').forEach(b=>b.onclick=async()=>{
       if(!confirm(`Delete "${b.dataset.pn}" with ALL its colours, sizes and stock records? This cannot be undone.`))return;
@@ -114,9 +118,9 @@ async function inv(){
   $('#q').oninput=e=>{S.q=e.target.value;draw()};draw();
 }
 const ab=(s,n)=>String(s||'').replace(/[^a-z0-9]/gi,'').toUpperCase().slice(0,n);
-function addForm(){
+function addForm(tpl){
   const opt=a=>'<option value="">— none —</option>'+a.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');
-  $('#v').innerHTML=`<h2>Add product</h2><div class="card"><label>Product name</label><input id="pn"><label>Category</label><select id="pc">${opt(S.cats.filter(x=>x.status==='active'))}</select><label>Brand</label><select id="pb">${opt(S.brands.filter(x=>x.status==='active'))}</select><label>Unit</label><input id="pu" value="pcs"><label style="display:block"><input type="checkbox" id="pos" style="width:auto;margin:0 8px 0 0">One size only (cap, accessories)</label></div>
+  $('#v').innerHTML=`<h2>${tpl?'Copy product':'Add product'}</h2><div class="card"><label>Product name</label><input id="pn"><label>Category</label><select id="pc">${opt(S.cats.filter(x=>x.status==='active'))}</select><label>Brand</label><select id="pb">${opt(S.brands.filter(x=>x.status==='active'))}</select><label>Unit</label><input id="pu" value="pcs"><label style="display:block"><input type="checkbox" id="pos" style="width:auto;margin:0 8px 0 0">One size only (cap, accessories)</label></div>
   <h2>Variants (colour / size / SKU)</h2><div id="vs"></div><button class="sec full" id="av">+ Add variant</button><div class="err" id="er"></div>
   <div class="row" style="margin-top:12px"><button class="sec" id="cn">Cancel</button><button id="sv">Save product</button></div>`;
   const add=()=>{
@@ -128,7 +132,15 @@ function addForm(){
     ['.vc','.vz'].forEach(s=>d.querySelector(s).oninput=gen);$('#pn').addEventListener('input',gen);$('#pb').addEventListener('change',gen);
     $('#vs').appendChild(d);
   };
-  const one=()=>document.querySelectorAll('.vz').forEach(z=>{z.disabled=$('#pos').checked;if($('#pos').checked)z.value='One Size'});$('#pos').onchange=one;$('#pc').addEventListener('change',()=>{const c=S.cats.find(x=>x.id===$('#pc').value);$('#pos').checked=!!c&&/cap|accessor|aksesori/i.test(c.name);one()});add();$('#av').onclick=()=>{add();one()};$('#cn').onclick=inv;$('#sv').onclick=save;
+  const one=()=>document.querySelectorAll('.vz').forEach(z=>{z.disabled=$('#pos').checked;if($('#pos').checked)z.value='One Size'});$('#pos').onchange=one;$('#pc').addEventListener('change',()=>{const c=S.cats.find(x=>x.id===$('#pc').value);$('#pos').checked=!!c&&/cap|accessor|aksesori/i.test(c.name);one()});$('#av').onclick=()=>{add();one()};$('#cn').onclick=inv;$('#sv').onclick=save;
+  if(tpl){
+    $('#pc').value=tpl.p.category_id||'';$('#pb').value=tpl.p.brand_id||'';$('#pu').value=tpl.p.unit||'pcs';$('#pn').value=tpl.p.name;
+    $('#pos').checked=tpl.v.length>0&&tpl.v.every(x=>x.size==='One Size');
+    (tpl.v.length?tpl.v:[{}]).forEach(x=>{add();const d=$('#vs').lastElementChild;
+      d.querySelector('.vc').value=x.colour||'';d.querySelector('.vz').value=x.size||'';d.querySelector('.vm').value=x.min_stock||0;
+      d.querySelector('.vc').dispatchEvent(new Event('input'));});
+    one();$('#pn').focus();$('#pn').select();
+  }else add();
 }
 async function save(){
   const er=$('#er');er.textContent='';const name=$('#pn').value.trim();
