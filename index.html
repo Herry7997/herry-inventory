@@ -166,45 +166,41 @@ async function dly(){
   $('#v').innerHTML='<div class="card">Loading…</div>';
   const {data,error}=await sb.from('v_stock_levels').select('variant_id,sku,barcode,product_name,colour,size,quantity,display_qty,store_qty').order('product_name').limit(5000);
   if(error)return $('#v').innerHTML=`<div class="err">${esc(error.message)}</div>`;
-  const items=data||[],qty={},cids={};let type='OUT';
-  $('#v').innerHTML=`<h2>Daily update</h2><div class="card"><div class="seg"><button id="to" class="on o">Sold / OUT −</button><button id="ti">IN +</button><button id="tm">Move</button></div>
-  <div class="grid"><div id="w1"></div><div><label>Date</label><input id="fd" type="date" value="${today()}"></div></div><div id="rw"><label>Reason</label><select id="fr"></select></div></div>
+  const items=data||[],cur={},val={},cids={};
+  items.forEach(x=>cur[x.variant_id]={d:x.display_qty,s:x.store_qty});
+  $('#v').innerHTML=`<h2>Daily update</h2><div style="font-size:13px;color:var(--mut);margin-bottom:10px">Type the actual count for Display and Store. Only items you change are saved.</div>
   <input id="fs" placeholder="Search or scan name, SKU, barcode" autocomplete="off"><div class="okmsg" id="ok"></div><div class="err" id="er"></div><div id="dl"></div><div style="height:80px"></div>
-  <div style="position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));padding:8px 14px;background:var(--bg);border-top:1px solid var(--bd)"><button class="full" id="sv" disabled>Enter quantities</button></div>`;
-  const bar=()=>{const sel=Object.values(qty).filter(n=>n>0),u=sel.reduce((a,n)=>a+n,0);
-    $('#sv').disabled=!sel.length;$('#sv').textContent=sel.length?`Save ${sel.length} item${sel.length>1?'s':''} · ${u} unit${u>1?'s':''} (${type==='MOVE'?'Move':'Stock '+type})`:'Enter quantities';};
-  const setType=t=>{type=t;$('#to').className=t==='OUT'?'on o':'o';$('#ti').className=t==='IN'?'on':'';$('#tm').className=t==='MOVE'?'on':'';
-    $('#w1').innerHTML=t==='MOVE'?'<label>Direction</label><select id="fl"><option value="display">Store → Display</option><option value="store">Display → Store</option></select>':`<label>Where</label><select id="fl"><option value="display" ${t==='OUT'?'selected':''}>On display</option><option value="store" ${t==='IN'?'selected':''}>Store</option></select>`;
-    $('#rw').style.display=t==='MOVE'?'none':'';
-    if(t!=='MOVE')$('#fr').innerHTML=REASONS[t].map(r=>`<option>${r}</option>`).join('');bar();};
+  <div style="position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));padding:8px 14px;background:var(--bg);border-top:1px solid var(--bd)"><button class="full" id="sv" disabled>No changes</button></div>`;
+  const changes=()=>{const c=[];for(const id in val){for(const f of ['d','s'])if(val[id][f]!==cur[id][f])c.push({id,f,from:cur[id][f],to:val[id][f]});}return c;};
+  const bar=()=>{const n=changes().length;$('#sv').disabled=!n;$('#sv').textContent=n?`Save ${n} change${n>1?'s':''}`:'No changes';};
   const draw=()=>{const q=$('#fs').value.toLowerCase();
     const rows=items.filter(x=>!q||[x.sku,x.barcode,x.product_name,x.colour,x.size].join(' ').toLowerCase().includes(q)).slice(0,200);
-    $('#dl').innerHTML=rows.map(x=>`<div class="card row"><div style="min-width:0"><b>${esc(x.product_name)}</b><div class="sku">${esc(x.sku)} · ${esc([x.colour,x.size].filter(Boolean).join('/'))}</div><div style="font-size:13px;color:var(--mut)">Display <b>${x.display_qty}</b> · Store <b>${x.store_qty}</b> · Total <b>${x.quantity}</b></div></div><input class="dq" data-v="${x.variant_id}" type="number" min="0" inputmode="numeric" placeholder="0" value="${qty[x.variant_id]||''}" style="width:84px;margin:0;text-align:center;font-size:20px"></div>`).join('')||'<div class="card c">No items found.</div>';};
-  $('#dl').addEventListener('input',e=>{const id=e.target.dataset.v;if(!id)return;qty[id]=Math.max(0,parseInt(e.target.value,10)||0);bar();});
+    $('#dl').innerHTML=rows.map(x=>{const v=val[x.variant_id]||cur[x.variant_id];return `<div class="card"><b>${esc(x.product_name)}</b><div class="sku">${esc(x.sku)} · ${esc([x.colour,x.size].filter(Boolean).join('/'))}</div>
+    <div class="grid" style="margin-top:8px"><div><label>Display</label><input class="dq" data-v="${x.variant_id}" data-f="d" type="number" min="0" inputmode="numeric" value="${v.d}" style="margin:0;text-align:center;font-size:20px"></div><div><label>Store</label><input class="dq" data-v="${x.variant_id}" data-f="s" type="number" min="0" inputmode="numeric" value="${v.s}" style="margin:0;text-align:center;font-size:20px"></div></div>
+    <div style="margin-top:6px;font-size:13px;color:var(--mut)">Total: <b id="t${x.variant_id}">${v.d+v.s}</b></div></div>`}).join('')||'<div class="card c">No items found.</div>';};
+  $('#dl').addEventListener('input',e=>{const id=e.target.dataset.v,f=e.target.dataset.f;if(!id)return;
+    val[id]=val[id]||{...cur[id]};
+    val[id][f]=e.target.value===''?cur[id][f]:Math.max(0,parseInt(e.target.value,10)||0);
+    $('#t'+id).textContent=val[id].d+val[id].s;bar();});
   $('#fs').oninput=draw;
-  $('#fs').onkeydown=e=>{if(e.key!=='Enter')return;const q=$('#fs').value.trim().toLowerCase();
-    const x=items.find(i=>q&&(String(i.barcode||'').toLowerCase()===q||i.sku.toLowerCase()===q));
-    if(x){qty[x.variant_id]=(qty[x.variant_id]||0)+1;$('#fs').value='';draw();bar();$('#ok').textContent=`Added 1 × ${x.sku}`;}};
-  $('#to').onclick=()=>setType('OUT');$('#ti').onclick=()=>setType('IN');$('#tm').onclick=()=>setType('MOVE');
+  $('#fs').onkeydown=e=>{if(e.key==='Enter'){const i=document.querySelector('.dq');if(i)i.focus();}};
   if(S.pre){const x=items.find(i=>i.variant_id===S.pre);if(x)$('#fs').value=x.sku;S.pre=null;}
-  setType('OUT');draw();
+  draw();
   $('#sv').onclick=async()=>{
     const er=$('#er'),ok=$('#ok');er.textContent='';ok.textContent='';
-    const sel=Object.entries(qty).filter(([,n])=>n>0);if(!sel.length)return;
-    const loc=$('#fl').value,lines=sel.map(([id,n])=>`${items.find(i=>i.variant_id===id).sku} × ${n}`);
-    const title=type==='MOVE'?(loc==='display'?'Move Store → Display':'Move Display → Store'):`Stock ${type} (${loc==='display'?'Display':'Store'})`;
-    if(!confirm(`${title} — ${sel.length} item(s)\n`+lines.slice(0,12).join('\n')+(lines.length>12?'\n…':'')))return;
+    const ch=changes();if(!ch.length)return;
+    const by={};ch.forEach(c=>{(by[c.id]=by[c.id]||[]).push(`${c.f==='d'?'Display':'Store'} ${c.from}→${c.to}`)});
+    const lines=Object.keys(by).map(id=>`${items.find(i=>i.variant_id===id).sku}: ${by[id].join(', ')}`);
+    if(!confirm(`Save ${ch.length} change(s)?\n`+lines.slice(0,12).join('\n')+(lines.length>12?'\n…':'')))return;
     $('#sv').disabled=true;let done=0;const fail=[];
-    for(const [id,n] of sel){
-      cids[id]=cids[id]||crypto.randomUUID();const x=items.find(i=>i.variant_id===id);
-      let error;
-      if(type==='MOVE'){({error}=await sb.rpc('move_stock',{p_variant_id:id,p_qty:n,p_to:loc,p_client_txn_id:cids[id]}));
-        if(!error){if(loc==='display'){x.store_qty-=n;x.display_qty+=n}else{x.display_qty-=n;x.store_qty+=n}}}
-      else{const r=await sb.rpc('post_stock_transaction',{p_variant_id:id,p_type:type,p_qty:n,p_reason:$('#fr').value,p_txn_date:$('#fd').value||today(),p_reference:null,p_remarks:null,p_client_txn_id:cids[id],p_location:loc});
-        error=r.error;if(!error){x[loc+'_qty']=r.data.new_balance;x.quantity=x.display_qty+x.store_qty}}
-      if(error)fail.push(`${x.sku}: ${error.message}`);else{delete qty[id];delete cids[id];done++;}
+    for(const c of ch){
+      const key=c.id+c.f+c.to;cids[key]=cids[key]||crypto.randomUUID();
+      const loc=c.f==='d'?'display':'store',delta=c.to-c.from,x=items.find(i=>i.variant_id===c.id);
+      const {data:r,error}=await sb.rpc('post_stock_transaction',{p_variant_id:c.id,p_type:delta>0?'IN':'OUT',p_qty:Math.abs(delta),p_reason:'Manual update',p_txn_date:today(),p_reference:null,p_remarks:null,p_client_txn_id:cids[key],p_location:loc});
+      if(error)fail.push(`${x.sku}: ${error.message}`);
+      else{cur[c.id][c.f]=r.new_balance;if(val[c.id])val[c.id][c.f]=r.new_balance;delete cids[key];done++;}
     }
-    if(done)ok.textContent=`Saved ${done} item${done>1?'s':''}.`;
+    if(done)ok.textContent=`Saved ${done} change${done>1?'s':''}.`;
     if(fail.length)er.textContent=fail.join(' | ');
     draw();bar();
   };
