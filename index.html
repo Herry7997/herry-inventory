@@ -96,7 +96,7 @@ const sm=a=>a.reduce((t,x)=>({d:t.d+(x.display_qty||0),s:t.s+(x.store_qty||0)}),
 const tree=(rows,open)=>{const B=grp(rows);
   return Object.keys(B).sort().map(b=>{const cats=B[b],t=sm(Object.values(cats).flatMap(c=>Object.values(c).flat()));
     return `<details class="grp" ${open?'open':''}><summary><b>${esc(b)}</b><span class="sku">${t.d+t.s} units</span></summary>${Object.keys(cats).sort().map(c=>{const P=cats[c],t2=sm(Object.values(P).flat());
-      return `<details class="sub" ${open?'open':''}><summary>${esc(c)}<span>${t2.d+t2.s}</span></summary>${Object.keys(P).sort().map(pn=>`<div class="card"><b>${esc(pn)}</b>${P[pn].sort(vsort).map(x=>`<div class="row vrow" data-v="${x.variant_id}"><span>${esc([x.colour,x.size].filter(Boolean).join(' · ')||'—')}<div class="sku">${esc(x.sku)}</div></span><span class="c"><b style="font-size:18px">${x.quantity}</b> <span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span><div class="sku">Display ${x.display_qty} · Store ${x.store_qty}</div></span></div>`).join('')}</div>`).join('')}</details>`}).join('')}</details>`}).join('');};
+      return `<details class="sub" ${open?'open':''}><summary>${esc(c)}<span>${t2.d+t2.s}</span></summary>${Object.keys(P).sort().map(pn=>`<div class="card"><div class="row"><b>${esc(pn)}</b>${S.admin?`<button class="sec" style="padding:6px 10px;color:var(--red)" data-dp="${P[pn][0].product_id}" data-pn="${esc(pn)}">Delete</button>`:''}</div>${P[pn].sort(vsort).map(x=>`<div class="row vrow" data-v="${x.variant_id}"><span>${esc([x.colour,x.size].filter(Boolean).join(' · ')||'—')}<div class="sku">${esc(x.sku)}</div></span><span class="c"><b style="font-size:18px">${x.quantity}</b> <span class="badge ${x.stock_status}">${x.stock_status.toUpperCase()}</span><div class="sku">Display ${x.display_qty} · Store ${x.store_qty}</div></span></div>`).join('')}</div>`).join('')}</details>`}).join('')}</details>`}).join('');};
 async function inv(){
   $('#v').innerHTML=`<div class="row"><h2 style="margin:0">Stock</h2>${S.admin?'<button id="ad">+ Add product</button>':''}</div><input id="q" placeholder="Search or scan name, SKU, barcode, brand" value="${esc(S.q)}" style="margin-top:12px"><div id="ls"><div class="card">Loading…</div></div>`;
   if(S.admin)$('#ad').onclick=addForm;
@@ -105,7 +105,11 @@ async function inv(){
   const draw=()=>{const q=S.q.toLowerCase();
     const rows=data.filter(x=>!q||[x.product_name,x.sku,x.barcode,x.brand,x.category,x.colour,x.size].join(' ').toLowerCase().includes(q));
     $('#ls').innerHTML=rows.length?tree(rows,!!q):'<div class="card c">No products yet.</div>';
-    document.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{S.pre=e.dataset.v;S.tab='dly';shell()});};
+    document.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{S.pre=e.dataset.v;S.tab='dly';shell()});
+    document.querySelectorAll('[data-dp]').forEach(b=>b.onclick=async()=>{
+      if(!confirm(`Delete "${b.dataset.pn}" with ALL its colours, sizes and stock records? This cannot be undone.`))return;
+      const {error}=await sb.rpc('delete_product',{p_product_id:b.dataset.dp});
+      if(error)return alert(error.message);inv();});};
   $('#q').oninput=e=>{S.q=e.target.value;draw()};draw();
 }
 const ab=(s,n)=>String(s||'').replace(/[^a-z0-9]/gi,'').toUpperCase().slice(0,n);
