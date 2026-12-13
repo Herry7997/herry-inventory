@@ -262,20 +262,31 @@ async function his(){
 }
 async function chk(){
   $('#v').innerHTML='<div class="card">Loading…</div>';
-  const [a,b]=await Promise.all([sb.from('v_stock_levels').select('variant_id,sku,barcode,product_name,colour,size,display_qty,store_qty').order('product_name').limit(5000),
+  const [a,b]=await Promise.all([sb.from('v_stock_levels').select('variant_id,sku,barcode,product_name,colour,size,brand,category,display_qty,store_qty').order('product_name').limit(5000),
     sb.from('stock_flags').select('*,product_variants(sku,colour,size,products(name))').order('created_at',{ascending:false}).limit(200)]);
   if(a.error||b.error)return $('#v').innerHTML=`<div class="err">${esc((a.error||b.error).message)}</div>`;
   const items=a.data||[],flags=b.data||[];let pick=null,sign=1;
   $('#v').innerHTML=`<h2>Check: extra / short</h2><div class="card"><div style="font-size:13px;color:var(--mut);margin-bottom:8px">While checking, just note what is extra or short. Stock does not change until the admin applies the fix.</div>
-  <input id="cs" placeholder="Search or scan item" autocomplete="off"><div id="cr"></div><div id="cp" style="font-weight:700;margin:6px 0"></div>
+  <input id="cs" placeholder="Search or scan item" autocomplete="off"><div id="cr"></div><div id="cp"></div>
   <div class="seg"><button id="sx" class="on">Extra +</button><button id="ss" class="o">Short −</button></div>
   <div class="grid"><div><label>Where</label><select id="cl"><option value="display">On display</option><option value="store">Store</option></select></div><div><label>Quantity</label><input id="cq" type="number" min="1" inputmode="numeric"></div></div>
   <label>Note</label><input id="cn" placeholder="e.g. found behind shelf"><div class="err" id="er"></div><button class="full" id="cb">Record</button></div><div id="fl"></div>`;
+  const pk=x=>(x.brand||'')+'|'+(x.category||'')+'|'+x.product_name;
   const res=()=>{const q=$('#cs').value.trim().toLowerCase();
-    const rows=q?items.filter(x=>[x.sku,x.barcode,x.product_name,x.colour,x.size].join(' ').toLowerCase().includes(q)).slice(0,6):[];
-    $('#cr').innerHTML=rows.map(x=>`<div class="row vrow" data-p="${x.variant_id}"><span><b>${esc(x.product_name)}</b><div class="sku">${esc(x.sku)} · ${esc([x.colour,x.size].filter(Boolean).join('/'))}</div></span><span class="sku">D ${x.display_qty} · S ${x.store_qty}</span></div>`).join('');
-    document.querySelectorAll('#cr [data-p]').forEach(e=>e.onclick=()=>setPick(items.find(i=>i.variant_id===e.dataset.p)));};
-  const setPick=x=>{pick=x;$('#cp').textContent=x?`Selected: ${x.sku} — ${x.product_name}`:'';$('#cr').innerHTML='';$('#cs').value='';};
+    const m=q?items.filter(x=>[x.sku,x.barcode,x.product_name,x.colour,x.size,x.brand].join(' ').toLowerCase().includes(q)):[];
+    const g={};m.forEach(x=>(g[pk(x)]=g[pk(x)]||[]).push(x));
+    const ks=Object.keys(g).slice(0,8);
+    $('#cr').innerHTML=ks.map(k=>`<div class="row vrow" data-p="${esc(k)}"><span><b>${esc(g[k][0].product_name)}</b><div class="sku">${esc([g[k][0].brand,g[k][0].category].filter(Boolean).join(' · '))}</div></span><span class="sku">${g[k].length} variation${g[k].length>1?'s':''}</span></div>`).join('');
+    document.querySelectorAll('#cr [data-p]').forEach(e=>e.onclick=()=>setProd(e.dataset.p));};
+  const setProd=(k,x)=>{
+    const pv=items.filter(i=>pk(i)===k).sort(vsort);$('#cr').innerHTML='';$('#cs').value='';
+    const cols=[...new Set(pv.map(i=>i.colour||''))];
+    $('#cp').innerHTML=`<div style="margin:6px 0 2px">Selected: <b>${esc(pv[0].product_name)}</b></div><div class="grid"><div><label>Colour</label><select id="cc">${cols.map(c=>`<option value="${esc(c)}">${esc(c||'—')}</option>`).join('')}</select></div><div><label>Size</label><select id="cz"></select></div></div><div id="cd" class="sku" style="margin-bottom:8px"></div>`;
+    const pickNow=()=>{pick=items.find(i=>i.variant_id===$('#cz').value)||null;$('#cd').textContent=pick?`${pick.sku} · Display ${pick.display_qty} · Store ${pick.store_qty}`:'';};
+    const sizes=()=>{const c=$('#cc').value;$('#cz').innerHTML=pv.filter(i=>(i.colour||'')===c).map(i=>`<option value="${i.variant_id}">${esc(i.size||'—')}</option>`).join('');pickNow();};
+    $('#cc').onchange=sizes;$('#cz').onchange=pickNow;sizes();
+    if(x){$('#cc').value=x.colour||'';sizes();$('#cz').value=x.variant_id;pickNow();}};
+  const setPick=x=>setProd(pk(x),x);
   $('#cs').oninput=res;
   $('#cs').onkeydown=e=>{if(e.key!=='Enter')return;const q=$('#cs').value.trim().toLowerCase();const x=items.find(i=>q&&(String(i.barcode||'').toLowerCase()===q||i.sku.toLowerCase()===q));if(x)setPick(x);};
   $('#sx').onclick=()=>{sign=1;$('#sx').className='on';$('#ss').className='o'};
@@ -306,14 +317,22 @@ async function rpt(){
   const head='<tr><th></th><th>Display</th><th>Store</th><th>Total</th></tr>';
   const byC={};rows.forEach(x=>{const c=x.category||'Other';(byC[c]=byC[c]||[]).push(x)});
   let html=`<div class="row"><h2 style="margin:0">Stock report</h2><div class="noprint"><button class="sec" id="rp">Print / PDF</button> <button id="rc">CSV</button></div></div><div class="sku" style="margin:6px 0 12px">Pet Shop Stock · ${dt} · ${rows.length} SKUs</div>
-  <div class="card"><table class="rt">${head}${row('<b>ALL ITEMS</b>',G,'t')}</table></div>
+  <input id="rq" placeholder="Search item, size, colour, SKU, brand" style="margin-bottom:12px"><div id="rsum"><div class="card"><table class="rt">${head}${row('<b>ALL ITEMS</b>',G,'t')}</table></div>
   <div class="card"><b>By item type</b><table class="rt">${head}${Object.keys(byC).sort().map(c=>row(esc(c),sm(byC[c]))).join('')}</table></div>
-  <div class="card"><b>By brand</b><table class="rt">${head}${Object.keys(B).sort().map(b=>row(esc(b),sm(Object.values(B[b]).flatMap(c=>Object.values(c).flat())))).join('')}</table></div><h2>Details</h2>`;
-  Object.keys(B).sort().forEach(b=>Object.keys(B[b]).sort().forEach(c=>{const P=B[b][c],ct=sm(Object.values(P).flat());
-    html+=`<div class="cat"><b>${esc(b)} — ${esc(c)}</b><span>${ct.d+ct.s} units</span></div>`;
-    Object.keys(P).sort().forEach(pn=>{const t=sm(P[pn]);
-      html+=`<div class="card pc"><div class="ph"><b>${esc(pn)}</b><span class="pt">Total ${t.d+t.s}</span></div><table class="rt"><tr><th>Variation</th><th>Display</th><th>Store</th><th>Total</th></tr>${P[pn].sort(vsort).map(x=>row(esc([x.colour,x.size].filter(Boolean).join(' · ')||x.sku),{d:x.display_qty,s:x.store_qty})).join('')}${row('Subtotal',t,'t')}</table></div>`;});}));
+  <div class="card"><b>By brand</b><table class="rt">${head}${Object.keys(B).sort().map(b=>row(esc(b),sm(Object.values(B[b]).flatMap(c=>Object.values(c).flat())))).join('')}</table></div></div><div id="rcount" class="sku" style="margin:4px 2px 8px"></div><div id="rdet"></div>`;
+  const det=rs=>{const BB=grp(rs);let h='';
+    Object.keys(BB).sort().forEach(b=>Object.keys(BB[b]).sort().forEach(c=>{const P=BB[b][c],ct=sm(Object.values(P).flat());
+      h+=`<div class="cat"><b>${esc(b)} — ${esc(c)}</b><span>${ct.d+ct.s} units</span></div>`;
+      Object.keys(P).sort().forEach(pn=>{const t=sm(P[pn]);
+        h+=`<div class="card pc"><div class="ph"><b>${esc(pn)}</b><span class="pt">Total ${t.d+t.s}</span></div><table class="rt"><tr><th>Variation</th><th>Display</th><th>Store</th><th>Total</th></tr>${P[pn].sort(vsort).map(x=>row(esc([x.colour,x.size].filter(Boolean).join(' · ')||x.sku),{d:x.display_qty,s:x.store_qty})).join('')}${row('Subtotal',t,'t')}</table></div>`;});}));
+    return h||'<div class="card c">No items found.</div>';};
   $('#v').innerHTML=html;
+  const show=()=>{const q=$('#rq').value.trim().toLowerCase();
+    const rs=q?rows.filter(x=>[x.brand,x.category,x.product_name,x.colour,x.size,x.sku,x.barcode].join(' ').toLowerCase().includes(q)):rows;
+    $('#rsum').style.display=q?'none':'';
+    const t=sm(rs);$('#rcount').textContent=q?`${rs.length} SKUs · Display ${t.d} · Store ${t.s} · Total ${t.d+t.s}`:'';
+    $('#rdet').innerHTML=(q?'':'<h2>Details</h2>')+det(rs);};
+  $('#rq').oninput=show;show();
   $('#rp').onclick=()=>window.print();
   $('#rc').onclick=()=>{
     const out=[['Pet Shop Stock - Stock report',dt],[],['Brand','Item type','Product','Colour','Size','SKU','Barcode','On display','Store','Total']].concat(rows.slice().sort((x,y)=>(x.brand||'').localeCompare(y.brand||'')||(x.category||'').localeCompare(y.category||'')||x.product_name.localeCompare(y.product_name)||vsort(x,y)).map(x=>[x.brand||'',x.category||'',x.product_name,x.colour||'',x.size||'',x.sku,x.barcode||'',x.display_qty,x.store_qty,x.quantity]));
