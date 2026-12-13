@@ -328,7 +328,7 @@ async function editProduct(id){
   const opt=(a,sel)=>'<option value="">— none —</option>'+a.filter(x=>x.status==='active'||x.id===sel).map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.name)}</option>`).join('');
   $('#v').innerHTML=`<div class="row"><h2 style="margin:0">Edit product</h2><button class="sec" id="bk">Back</button></div>
   <div class="card" style="margin-top:12px"><label>Product name</label><input id="en" value="${esc(pr.name)}"><label>Category</label><select id="ec">${opt(S.cats,pr.category_id)}</select><label>Brand</label><select id="eb">${opt(S.brands,pr.brand_id)}</select><label>Unit</label><input id="eu" value="${esc(pr.unit||'pcs')}"><label style="display:block"><input type="checkbox" id="eos" style="width:auto;margin:0 8px 0 0" ${vars.length&&vars.every(x=>x.size==='One Size')?'checked':''}>One size only (for new variations)</label></div>
-  <h2>Current variations</h2>${vars.map(x=>`<div class="vr" data-id="${x.id}"><div class="sku" style="margin-bottom:6px">SKU: ${esc(x.sku)} (cannot be changed)</div><div class="grid"><div><label>Colour</label><input class="xc" value="${esc(x.colour||'')}"></div><div><label>Size</label><input class="xz" value="${esc(x.size||'')}"></div></div><div class="grid"><div><label>Barcode</label><input class="xb" value="${esc(x.barcode||'')}"></div><div><label>Min stock</label><input class="xm" type="number" min="0" inputmode="numeric" value="${x.min_stock}"></div></div></div>`).join('')}
+  <h2>Current variations</h2>${vars.map(x=>`<div class="vr" data-id="${x.id}"><div class="sku" style="margin-bottom:6px">SKU: ${esc(x.sku)} (cannot be changed)</div><div class="grid"><div><label>Colour</label><input class="xc" value="${esc(x.colour||'')}"></div><div><label>Size</label><input class="xz" value="${esc(x.size||'')}"></div></div><div class="grid"><div><label>Barcode</label><input class="xb" value="${esc(x.barcode||'')}"></div><div><label>Min stock</label><input class="xm" type="number" min="0" inputmode="numeric" value="${x.min_stock}"></div></div><button class="sec full" style="margin-top:8px;color:var(--red)" data-dv="${x.id}" data-sku="${esc(x.sku)}">Delete this variation</button></div>`).join('')}
   <h2>Add more variations</h2><div id="nv"></div><button class="sec full" id="av">+ Add variation</button><div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="sec" id="cn">Cancel</button><button id="sv">Save changes</button></div>`;
   const br=()=>S.brands.find(b=>b.id===$('#eb').value);
   const one=()=>document.querySelectorAll('.nz').forEach(z=>{z.disabled=$('#eos').checked;if($('#eos').checked){z.value='One Size';z.dispatchEvent(new Event('input'))}});
@@ -340,6 +340,12 @@ async function editProduct(id){
     ['.nc','.nz'].forEach(q=>d.querySelector(q).oninput=gen);
     $('#nv').appendChild(d);one();};
   $('#eos').onchange=one;$('#av').onclick=add;$('#bk').onclick=inv;$('#cn').onclick=inv;
+  document.querySelectorAll('[data-dv]').forEach(b=>b.onclick=async()=>{
+    if(document.querySelectorAll('.vr[data-id]').length<2)return alert('A product needs at least one variation. Delete the whole product instead.');
+    if(!confirm(`Delete variation ${b.dataset.sku} and all its stock records? This cannot be undone. Other unsaved changes on this screen will be lost.`))return;
+    const {error}=await sb.rpc('delete_variant',{p_variant_id:b.dataset.dv});
+    if(error)return alert(error.message);
+    editProduct(id);});
   $('#sv').onclick=async()=>{
     const er=$('#er');er.textContent='';
     const name=$('#en').value.trim();if(!name)return er.textContent='Enter the product name.';
