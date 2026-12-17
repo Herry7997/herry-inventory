@@ -390,12 +390,12 @@ async function sheetSync(){
   let url=localStorage.getItem('sheetsUrl')||'';
   if(!url){url=(prompt('Paste the Google Apps Script web app URL (ends with /exec):')||'').trim();if(!url)return;localStorage.setItem('sheetsUrl',url);}
   const m=document.createElement('div');m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:30;display:flex;align-items:flex-end';
-  m.innerHTML=`<div style="background:var(--bg);color:var(--tx);width:100%;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px"><div class="row"><h2 style="margin:0">Sync to Google Sheets</h2><button class="sec" id="gx">Close</button></div><div class="sku" style="margin:6px 0 4px">KLCC tab only</div><div id="gl" class="sku" style="margin-bottom:10px">Checking last sync…</div><label>Report date</label><input id="gd" type="date" value="${today()}"><button class="full" id="gp">Preview</button><div class="err" id="ge"></div><div id="gb"></div><button class="sec full" id="gu" style="margin-top:12px">Change script URL</button></div>`;
+  m.innerHTML=`<div style="background:var(--bg);color:var(--tx);width:100%;max-height:90vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px"><div class="row"><h2 style="margin:0">Sync to Google Sheets</h2><button class="sec" id="gx">Close</button></div><div class="sku" style="margin:6px 0 4px">KLCC tab only · tick the items to send</div><div id="gl" class="sku" style="margin-bottom:10px">Checking last sync…</div><label>Report date</label><input id="gd" type="date" value="${today()}"><button class="full" id="gp">Load items</button><div class="err" id="ge"></div><div id="gb"></div><button class="sec full" id="gu" style="margin-top:12px">Change script URL</button></div>`;
   document.body.appendChild(m);
   $('#gx').onclick=()=>m.remove();
   $('#gu').onclick=()=>{localStorage.removeItem('sheetsUrl');m.remove();sheetSync();};
-  const call=async(a,d)=>{const {data:{session}}=await sb.auth.getSession();
-    const r=await fetch(url,{method:'POST',body:JSON.stringify({action:a,token:session&&session.access_token,date:d})});
+  const call=async(a,d,sel)=>{const {data:{session}}=await sb.auth.getSession();
+    const r=await fetch(url,{method:'POST',body:JSON.stringify({action:a,token:session&&session.access_token,date:d,selected:sel})});
     return r.json();};
   const lastTxt=l=>l?`Last sync: ${new Date(l.at).toLocaleString()} · report ${l.date} · ${l.items} items · rows ${l.rows}`:'No sync yet.';
   try{const r=await call('status');$('#gl').textContent=r.ok?lastTxt(r.last):'Could not check last sync: '+r.error;}
@@ -405,14 +405,26 @@ async function sheetSync(){
     let r;try{r=await call('preview',d)}catch(e){$('#gp').disabled=false;return $('#ge').textContent='Could not reach the script. Check the URL and that it is deployed for "Anyone".';}
     $('#gp').disabled=false;
     if(!r.ok)return $('#ge').textContent=r.error;
-    const p=r.plan;
-    $('#gb').innerHTML=`<div class="card" style="margin-top:12px"><b>${p.items} items</b> for <b>${esc(p.dateStr)}</b><div class="sku">${p.mode==='fill'?'Fills the blank table':'Adds a new table below the last one'} · rows ${p.startRow}–${p.endRow}</div></div>${p.warnings.length?`<div class="err">${p.warnings.map(esc).join('<br>')}</div>`:''}<div class="card">${p.blocks.map(b=>`<div class="row" style="padding:5px 0;border-bottom:1px solid var(--bd)"><span style="font-size:13px">${b.no}. ${esc(b.item)} ${esc(b.color)}<div class="sku">${esc(b.sku||'no SKU')}</div></span><span class="sku">Store ${b.store} · Rack ${b.rack}</span></div>`).join('')}</div><button class="full" id="gc">Confirm &amp; write to sheet</button>`;
+    const p=r.plan,sel=new Set();
+    $('#gb').innerHTML=`<div class="card" style="margin-top:12px"><b>${p.blocks.length} items</b> for <b>${esc(p.dateStr)}</b><div class="sku">${p.mode==='fill'?'The first sync fills the blank table.':'The selected items are added as a NEW table below the last one.'}</div></div>${p.warnings.length?`<div class="err">${p.warnings.map(esc).join('<br>')}</div>`:''}
+    <div class="seg"><button id="sp">Petronas</button><button id="sm">Mercedes</button><button id="sa">All</button><button id="sn">None</button></div><div class="sku" style="margin:-4px 0 8px">Petronas = items with a PET SKU · Mercedes = items without a SKU</div>
+    <input id="sf" placeholder="Filter items"><div class="card" id="sl"></div><button class="full" id="gc" disabled>Select items</button>`;
+    const upd=()=>{const n=sel.size;$('#gc').disabled=!n;$('#gc').textContent=n?`Confirm & write ${n} selected item${n>1?'s':''}`:'Select items';};
+    const draw=()=>{const q=$('#sf').value.toLowerCase();
+      $('#sl').innerHTML=p.blocks.filter(b=>!q||(b.item+' '+b.color+' '+b.sku).toLowerCase().includes(q)).map(b=>`<label class="row" style="padding:7px 0;border-bottom:1px solid var(--bd);gap:10px;align-items:center"><input type="checkbox" data-k="${esc(b.key)}" ${sel.has(b.key)?'checked':''} ${b.done?'disabled':''} style="width:22px;height:22px;margin:0;padding:0;flex:none"><span style="flex:1;font-size:13px">${esc(b.item)} ${esc(b.color)}${b.done?' <span class="badge low">in sheet</span>':''}<div class="sku">${esc(b.sku||'no SKU')}</div></span><span class="sku">Store ${b.store} · Rack ${b.rack}</span></label>`).join('')||'<div class="c">No items.</div>';};
+    const pick=f=>{sel.clear();p.blocks.forEach(b=>{if(!b.done&&f(b))sel.add(b.key)});draw();upd();};
+    $('#sp').onclick=()=>pick(b=>b.sku);$('#sm').onclick=()=>pick(b=>!b.sku);$('#sa').onclick=()=>pick(()=>true);$('#sn').onclick=()=>pick(()=>false);
+    $('#sf').oninput=draw;
+    $('#sl').onchange=e=>{const k=e.target.dataset.k;if(k===undefined)return;e.target.checked?sel.add(k):sel.delete(k);upd();};
+    draw();upd();
     $('#gc').onclick=async()=>{
-      if(!confirm(`Write ${p.items} items for ${p.dateStr} to the KLCC tab?`))return;
-      $('#gc').disabled=true;
-      let w;try{w=await call('sync',d)}catch(e){$('#gc').disabled=false;return $('#ge').textContent='Could not reach the script.';}
+      if(!sel.size)return;
+      if(!confirm(`Write ${sel.size} selected item(s) for ${p.dateStr} to the KLCC tab?`))return;
+      $('#gc').disabled=true;$('#ge').textContent='';
+      let w;try{w=await call('sync',d,[...sel])}catch(e){$('#gc').disabled=false;return $('#ge').textContent='Could not reach the script.';}
       if(!w.ok){$('#gc').disabled=false;return $('#ge').textContent=w.error;}
-      $('#gb').innerHTML=`<div class="okmsg" style="font-size:16px">Done. ${w.plan.items} items written to rows ${w.plan.startRow}–${w.plan.endRow}.</div>`;
+      $('#gb').innerHTML=`<div class="okmsg" style="font-size:16px">Done. ${w.plan.items} items written to rows ${w.plan.startRow}–${w.plan.endRow}.</div><button class="sec full" id="gm">Choose more items</button>`;
+      $('#gm').onclick=()=>$('#gp').click();
       $('#gl').textContent=lastTxt(w.last);};
   };
 }
