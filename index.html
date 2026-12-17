@@ -317,14 +317,14 @@ async function rpt(){
   const head='<tr><th></th><th>Display</th><th>Store</th><th>Total</th></tr>';
   const byC={};rows.forEach(x=>{const c=x.category||'Other';(byC[c]=byC[c]||[]).push(x)});
   let html=`<div class="row"><h2 style="margin:0">Stock report</h2><div class="noprint"><button class="sec" id="rp">Print / PDF</button> <button id="rc">CSV</button></div></div><div class="sku" style="margin:6px 0 12px">Pet Shop Stock · ${dt} · ${rows.length} SKUs</div>
-  <input id="rq" placeholder="Search item, size, colour, SKU, brand" style="margin-bottom:12px"><div id="rsum"><div class="card"><table class="rt">${head}${row('<b>ALL ITEMS</b>',G,'t')}</table></div>
+  <button class="full noprint" id="gs" style="margin-bottom:12px">SYNC TO GOOGLE SHEETS</button><input id="rq" placeholder="Search item, size, colour, SKU, brand" style="margin-bottom:12px"><div id="rsum"><div class="card"><table class="rt">${head}${row('<b>ALL ITEMS</b>',G,'t')}</table></div>
   <div class="card"><b>By item type</b><table class="rt">${head}${Object.keys(byC).sort().map(c=>row(esc(c),sm(byC[c]))).join('')}</table></div>
   <div class="card"><b>By brand</b><table class="rt">${head}${Object.keys(B).sort().map(b=>row(esc(b),sm(Object.values(B[b]).flatMap(c=>Object.values(c).flat())))).join('')}</table></div></div><div id="rcount" class="sku" style="margin:4px 2px 8px"></div><div id="rdet"></div>`;
   const det=rs=>{const BB=grp(rs);let h='';
     Object.keys(BB).sort().forEach(b=>Object.keys(BB[b]).sort().forEach(c=>{const P=BB[b][c],ct=sm(Object.values(P).flat());
       h+=`<div class="cat"><b>${esc(b)} — ${esc(c)}</b><span>${ct.d+ct.s} units</span></div>`;
       Object.keys(P).sort().forEach(pn=>{const t=sm(P[pn]);
-        h+=`<div class="card pc"><div class="ph"><b>${esc(pn)}</b><span class="pt">Total ${t.d+t.s}</span></div><table class="rt"><tr><th>Variation</th><th>Display</th><th>Store</th><th>Total</th></tr>${P[pn].sort(vsort).map(x=>row(esc([x.colour,x.size].filter(Boolean).join(' · ')||x.sku),{d:x.display_qty,s:x.store_qty})).join('')}${row('Subtotal',t,'t')}</table></div>`;});}));
+        h+=`<div class="card pc"><div class="ph"><b>${esc(pn)}</b><span class="pt">Total ${t.d+t.s}</span></div><table class="rt"><tr><th>Variation</th><th>Display</th><th>Store</th><th>Total</th></tr>${P[pn].sort(vsort).map(x=>row(esc([x.colour,x.size].filter(Boolean).join(' · ')||x.sku),{d:x.display_qty,s:x.store_qty})).join('')}</table></div>`;});}));
     return h||'<div class="card c">No items found.</div>';};
   $('#v').innerHTML=html;
   const show=()=>{const q=$('#rq').value.trim().toLowerCase();
@@ -332,7 +332,7 @@ async function rpt(){
     $('#rsum').style.display=q?'none':'';
     const t=sm(rs);$('#rcount').textContent=q?`${rs.length} SKUs · Display ${t.d} · Store ${t.s} · Total ${t.d+t.s}`:'';
     $('#rdet').innerHTML=(q?'':'<h2>Details</h2>')+det(rs);};
-  $('#rq').oninput=show;show();
+  $('#rq').oninput=show;show();$('#gs').onclick=sheetSync;
   $('#rp').onclick=()=>window.print();
   $('#rc').onclick=()=>{
     const out=[['Pet Shop Stock - Stock report',dt],[],['Brand','Item type','Product','Colour','Size','SKU','Barcode','On display','Store','Total']].concat(rows.slice().sort((x,y)=>(x.brand||'').localeCompare(y.brand||'')||(x.category||'').localeCompare(y.category||'')||x.product_name.localeCompare(y.product_name)||vsort(x,y)).map(x=>[x.brand||'',x.category||'',x.product_name,x.colour||'',x.size||'',x.sku,x.barcode||'',x.display_qty,x.store_qty,x.quantity]));
@@ -384,6 +384,36 @@ async function editProduct(id){
     if(nv.length){r=await sb.from('product_variants').insert(nv);
       if(r.error)return fail(r.error.message.includes('sku_key')?'A SKU already exists. SKUs must be unique.':r.error.message.includes('barcode_key')?'A barcode already exists.':r.error.message);}
     S.tab='inv';shell();
+  };
+}
+async function sheetSync(){
+  let url=localStorage.getItem('sheetsUrl')||'';
+  if(!url){url=(prompt('Paste the Google Apps Script web app URL (ends with /exec):')||'').trim();if(!url)return;localStorage.setItem('sheetsUrl',url);}
+  const m=document.createElement('div');m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:30;display:flex;align-items:flex-end';
+  m.innerHTML=`<div style="background:var(--bg);color:var(--tx);width:100%;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px"><div class="row"><h2 style="margin:0">Sync to Google Sheets</h2><button class="sec" id="gx">Close</button></div><div class="sku" style="margin:6px 0 4px">KLCC tab only</div><div id="gl" class="sku" style="margin-bottom:10px">Checking last sync…</div><label>Report date</label><input id="gd" type="date" value="${today()}"><button class="full" id="gp">Preview</button><div class="err" id="ge"></div><div id="gb"></div><button class="sec full" id="gu" style="margin-top:12px">Change script URL</button></div>`;
+  document.body.appendChild(m);
+  $('#gx').onclick=()=>m.remove();
+  $('#gu').onclick=()=>{localStorage.removeItem('sheetsUrl');m.remove();sheetSync();};
+  const call=async(a,d)=>{const {data:{session}}=await sb.auth.getSession();
+    const r=await fetch(url,{method:'POST',body:JSON.stringify({action:a,token:session&&session.access_token,date:d})});
+    return r.json();};
+  const lastTxt=l=>l?`Last sync: ${new Date(l.at).toLocaleString()} · report ${l.date} · ${l.items} items · rows ${l.rows}`:'No sync yet.';
+  try{const r=await call('status');$('#gl').textContent=r.ok?lastTxt(r.last):'Could not check last sync: '+r.error;}
+  catch(e){$('#gl').textContent='Could not reach the script. Check the URL ("Change script URL" below).';}
+  $('#gp').onclick=async()=>{
+    const d=$('#gd').value;$('#ge').textContent='';$('#gb').innerHTML='';$('#gp').disabled=true;
+    let r;try{r=await call('preview',d)}catch(e){$('#gp').disabled=false;return $('#ge').textContent='Could not reach the script. Check the URL and that it is deployed for "Anyone".';}
+    $('#gp').disabled=false;
+    if(!r.ok)return $('#ge').textContent=r.error;
+    const p=r.plan;
+    $('#gb').innerHTML=`<div class="card" style="margin-top:12px"><b>${p.items} items</b> for <b>${esc(p.dateStr)}</b><div class="sku">${p.mode==='fill'?'Fills the blank table':'Adds a new table below the last one'} · rows ${p.startRow}–${p.endRow}</div></div>${p.warnings.length?`<div class="err">${p.warnings.map(esc).join('<br>')}</div>`:''}<div class="card">${p.blocks.map(b=>`<div class="row" style="padding:5px 0;border-bottom:1px solid var(--bd)"><span style="font-size:13px">${b.no}. ${esc(b.item)} ${esc(b.color)}<div class="sku">${esc(b.sku||'no SKU')}</div></span><span class="sku">Store ${b.store} · Rack ${b.rack}</span></div>`).join('')}</div><button class="full" id="gc">Confirm &amp; write to sheet</button>`;
+    $('#gc').onclick=async()=>{
+      if(!confirm(`Write ${p.items} items for ${p.dateStr} to the KLCC tab?`))return;
+      $('#gc').disabled=true;
+      let w;try{w=await call('sync',d)}catch(e){$('#gc').disabled=false;return $('#ge').textContent='Could not reach the script.';}
+      if(!w.ok){$('#gc').disabled=false;return $('#ge').textContent=w.error;}
+      $('#gb').innerHTML=`<div class="okmsg" style="font-size:16px">Done. ${w.plan.items} items written to rows ${w.plan.startRow}–${w.plan.endRow}.</div>`;
+      $('#gl').textContent=lastTxt(w.last);};
   };
 }
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
