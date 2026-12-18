@@ -88,8 +88,8 @@ async function dash(){
   const st=(n,l)=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`;
   $('#v').innerHTML=`<h2>Today</h2><div class="grid">${st('+'+tIn,'Stock IN today')}${st('-'+tOut,'Stock OUT today')}${st(tIn-tOut,'Net movement')}</div><h2 style="margin-top:18px">Overview</h2><div class="grid">${st(p.count||0,'Products')}${st(L.length,'Unique SKUs')}${st(dsp,'On display')}${st(str,'In store')}${st(units,'Total units')}${st(c.count||0,'Categories')}${st(b.count||0,'Brands')}${st(L.filter(x=>x.stock_status==='low').length,'Low stock')}${st(L.filter(x=>x.stock_status==='out').length,'Out of stock')}</div>`;
 }
-const SZ=['XS','S','M','L','XL','XXL','2XL','3XL','One Size'];
-const szk=z=>SZ.indexOf(z)<0?50:SZ.indexOf(z);
+const SZ=['XS','S','M','L','XL','XXL','2XL','3XL','4XL','5XL','6XL','ONESIZE','OS','XS/S','M/L','XL/2XL','3XL/5XL'];
+const szk=z=>{const i=SZ.indexOf(String(z||'').toUpperCase().replace(/\s+/g,''));return i<0?50:i;};
 const vsort=(a,b)=>(a.colour||'').localeCompare(b.colour||'')||(szk(a.size)-szk(b.size))||(a.size||'').localeCompare(b.size||'');
 const grp=rows=>{const B={};rows.forEach(x=>{const b=x.brand||'No brand',c=x.category||'Other';B[b]=B[b]||{};B[b][c]=B[b][c]||{};(B[b][c][x.product_name]=B[b][c][x.product_name]||[]).push(x)});return B};
 const sm=a=>a.reduce((t,x)=>({d:t.d+(x.display_qty||0),s:t.s+(x.store_qty||0)}),{d:0,s:0});
@@ -390,16 +390,23 @@ async function sheetSync(){
   let url=localStorage.getItem('sheetsUrl')||'';
   if(!url){url=(prompt('Paste the Google Apps Script web app URL (ends with /exec):')||'').trim();if(!url)return;localStorage.setItem('sheetsUrl',url);}
   const m=document.createElement('div');m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:30;display:flex;align-items:flex-end';
-  m.innerHTML=`<div style="background:var(--bg);color:var(--tx);width:100%;max-height:90vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px"><div class="row"><h2 style="margin:0">Sync to Google Sheets</h2><button class="sec" id="gx">Close</button></div><div class="sku" style="margin:6px 0 4px">KLCC tab only · tick the items to send</div><div id="gl" class="sku" style="margin-bottom:10px">Checking last sync…</div><label>Report date</label><input id="gd" type="date" value="${today()}"><button class="full" id="gp">Load items</button><div class="err" id="ge"></div><div id="gb"></div><button class="sec full" id="gu" style="margin-top:12px">Change script URL</button></div>`;
+  m.innerHTML=`<div style="background:var(--bg);color:var(--tx);width:100%;max-height:90vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px"><div class="row"><h2 style="margin:0">Sync to Google Sheets</h2><button class="sec" id="gx">Close</button></div><div class="sku" style="margin:6px 0 4px">KLCC tab only · tick the items to send · any date, any time</div><div id="gl" class="sku" style="margin-bottom:6px">Checking last sync…</div><button class="sec full" id="gt" style="margin-bottom:6px">Sync history</button><div id="gh" style="display:none;margin-bottom:10px"></div><label>Report date</label><input id="gd" type="date" value="${today()}"><button class="full" id="gp">Load items</button><div class="err" id="ge"></div><div id="gb"></div><button class="sec full" id="gu" style="margin-top:12px">Change script URL</button></div>`;
   document.body.appendChild(m);
   $('#gx').onclick=()=>m.remove();
   $('#gu').onclick=()=>{localStorage.removeItem('sheetsUrl');m.remove();sheetSync();};
-  const call=async(a,d,sel)=>{const {data:{session}}=await sb.auth.getSession();
-    const r=await fetch(url,{method:'POST',body:JSON.stringify({action:a,token:session&&session.access_token,date:d,selected:sel})});
+  const call=async(a,d,sel,id)=>{const {data:{session}}=await sb.auth.getSession();
+    const r=await fetch(url,{method:'POST',body:JSON.stringify({action:a,token:session&&session.access_token,date:d,selected:sel,id:id})});
     return r.json();};
   const lastTxt=l=>l?`Last sync: ${new Date(l.at).toLocaleString()} · report ${l.date} · ${l.items} items · rows ${l.rows}`:'No sync yet.';
-  try{const r=await call('status');$('#gl').textContent=r.ok?lastTxt(r.last):'Could not check last sync: '+r.error;}
+  const hist=h=>{$('#gh').innerHTML=h&&h.length?h.map(x=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--bd);gap:8px"><span style="font-size:12px">${esc(x.date)} · ${x.items} items · rows ${esc(x.rows)}<div class="sku">${new Date(x.at).toLocaleString()}</div></span><button class="sec" style="padding:6px 10px;color:var(--red)" data-h="${esc(x.id)}">Delete</button></div>`).join('')+'<button class="sec full" id="gha" style="margin-top:8px;color:var(--red)">Clear all history</button><div class="sku" style="margin-top:6px">Deleting history only clears this list. Nothing is removed from the Google Sheet.</div>':'<div class="sku">No history.</div>';};
+  const refresh=r=>{if(r.ok){$('#gl').textContent=lastTxt(r.last);hist(r.history);}else $('#ge').textContent=r.error;};
+  try{const r=await call('status');if(r.ok)refresh(r);else $('#gl').textContent='Could not check last sync: '+r.error;}
   catch(e){$('#gl').textContent='Could not reach the script. Check the URL ("Change script URL" below).';}
+  $('#gt').onclick=()=>{const g=$('#gh');g.style.display=g.style.display==='none'?'block':'none';};
+  $('#gh').onclick=async e=>{
+    const id=e.target.dataset.h,all=e.target.id==='gha';if(!id&&!all)return;
+    if(!confirm(all?'Clear all sync history? Nothing is removed from the Google Sheet.':'Delete this history entry? Nothing is removed from the Google Sheet.'))return;
+    try{refresh(await call(all?'clearHistory':'deleteHistory',null,null,id));}catch(err){$('#ge').textContent='Could not reach the script.';}};
   $('#gp').onclick=async()=>{
     const d=$('#gd').value;$('#ge').textContent='';$('#gb').innerHTML='';$('#gp').disabled=true;
     let r;try{r=await call('preview',d)}catch(e){$('#gp').disabled=false;return $('#ge').textContent='Could not reach the script. Check the URL and that it is deployed for "Anyone".';}
@@ -411,21 +418,22 @@ async function sheetSync(){
     <input id="sf" placeholder="Filter items"><div class="card" id="sl"></div><button class="full" id="gc" disabled>Select items</button>`;
     const upd=()=>{const n=sel.size;$('#gc').disabled=!n;$('#gc').textContent=n?`Confirm & write ${n} selected item${n>1?'s':''}`:'Select items';};
     const draw=()=>{const q=$('#sf').value.toLowerCase();
-      $('#sl').innerHTML=p.blocks.filter(b=>!q||(b.item+' '+b.color+' '+b.sku).toLowerCase().includes(q)).map(b=>`<label class="row" style="padding:7px 0;border-bottom:1px solid var(--bd);gap:10px;align-items:center"><input type="checkbox" data-k="${esc(b.key)}" ${sel.has(b.key)?'checked':''} ${b.done?'disabled':''} style="width:22px;height:22px;margin:0;padding:0;flex:none"><span style="flex:1;font-size:13px">${esc(b.item)} ${esc(b.color)}${b.done?' <span class="badge low">in sheet</span>':''}<div class="sku">${esc(b.sku||'no SKU')}</div></span><span class="sku">Store ${b.store} · Rack ${b.rack}</span></label>`).join('')||'<div class="c">No items.</div>';};
-    const pick=f=>{sel.clear();p.blocks.forEach(b=>{if(!b.done&&f(b))sel.add(b.key)});draw();upd();};
+      $('#sl').innerHTML=p.blocks.filter(b=>!q||(b.item+' '+b.color+' '+b.sku).toLowerCase().includes(q)).map(b=>`<label class="row" style="padding:7px 0;border-bottom:1px solid var(--bd);gap:10px;align-items:center"><input type="checkbox" data-k="${esc(b.key)}" ${sel.has(b.key)?'checked':''} style="width:22px;height:22px;margin:0;padding:0;flex:none"><span style="flex:1;font-size:13px">${esc(b.item)} ${esc(b.color)}${b.before?' <span class="badge low">synced before</span>':''}<div class="sku">${esc(b.sku||'no SKU')}</div></span><span class="sku">Store ${b.store} · Rack ${b.rack}</span></label>`).join('')||'<div class="c">No items.</div>';};
+    const pick=f=>{sel.clear();p.blocks.forEach(b=>{if(f(b))sel.add(b.key)});draw();upd();};
     $('#sp').onclick=()=>pick(b=>b.sku);$('#sm').onclick=()=>pick(b=>!b.sku);$('#sa').onclick=()=>pick(()=>true);$('#sn').onclick=()=>pick(()=>false);
     $('#sf').oninput=draw;
     $('#sl').onchange=e=>{const k=e.target.dataset.k;if(k===undefined)return;e.target.checked?sel.add(k):sel.delete(k);upd();};
     draw();upd();
     $('#gc').onclick=async()=>{
       if(!sel.size)return;
-      if(!confirm(`Write ${sel.size} selected item(s) for ${p.dateStr} to the KLCC tab?`))return;
+      const nb=p.blocks.filter(b=>sel.has(b.key)&&b.before).length;
+      if(!confirm(`Write ${sel.size} selected item(s) for ${p.dateStr} to the KLCC tab?`+(nb?`\n\n${nb} of them were already synced for this date. Another copy will be added below.`:'')))return;
       $('#gc').disabled=true;$('#ge').textContent='';
       let w;try{w=await call('sync',d,[...sel])}catch(e){$('#gc').disabled=false;return $('#ge').textContent='Could not reach the script.';}
       if(!w.ok){$('#gc').disabled=false;return $('#ge').textContent=w.error;}
       $('#gb').innerHTML=`<div class="okmsg" style="font-size:16px">Done. ${w.plan.items} items written to rows ${w.plan.startRow}–${w.plan.endRow}.</div><button class="sec full" id="gm">Choose more items</button>`;
       $('#gm').onclick=()=>$('#gp').click();
-      $('#gl').textContent=lastTxt(w.last);};
+      refresh(w);};
   };
 }
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
